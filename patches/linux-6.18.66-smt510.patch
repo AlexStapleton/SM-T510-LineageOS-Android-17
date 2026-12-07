@@ -1,0 +1,2591 @@
+diff --git a/arch/arm64/boot/dts/exynos/Makefile b/arch/arm64/boot/dts/exynos/Makefile
+--- a/arch/arm64/boot/dts/exynos/Makefile
++++ b/arch/arm64/boot/dts/exynos/Makefile
+@@ -20,3 +20,22 @@
+ 	exynos990-x1slte.dtb		\
+ 	exynosautov9-sadk.dtb		\
+ 	exynosautov920-sadk.dtb
++
++dtb-$(CONFIG_ARCH_EXYNOS) += exynos7904-t510-probe.dtb
++
++dtb-$(CONFIG_ARCH_EXYNOS) += exynos7904-t510-power.dtb
++
++dtb-$(CONFIG_ARCH_EXYNOS) += exynos7904-t510-battery.dtb
++
++dtb-$(CONFIG_ARCH_EXYNOS) += exynos7904-t510-thermistor.dtb
++
++
++
++
++
++
++
++
++
++
++
+diff --git a/arch/arm64/boot/dts/exynos/exynos7904-t510-probe.dts b/arch/arm64/boot/dts/exynos/exynos7904-t510-probe.dts
+new file mode 100644
+--- /dev/null
++++ b/arch/arm64/boot/dts/exynos/exynos7904-t510-probe.dts
+@@ -0,0 +1,146 @@
++// SPDX-License-Identifier: GPL-2.0
++/dts-v1/;
++
++#include "exynos7885.dtsi"
++
++/ {
++	model = "Samsung Galaxy Tab A 10.1 (2019)";
++	compatible = "samsung,t510", "samsung,exynos7885";
++	chassis-type = "tablet";
++
++	aliases {
++		mmc0 = &mmc_0;
++	};
++
++	chosen {
++		#address-cells = <2>;
++		#size-cells = <1>;
++		ranges;
++		linux,initrd-start = <0x89000000>;
++		linux,initrd-end = <0x89000000>;
++
++		framebuffer@ec000000 {
++			compatible = "simple-framebuffer";
++			reg = <0x0 0xec000000 0x8ca000>;
++			width = <1200>;
++			height = <1920>;
++			stride = <4800>;
++			format = "x8r8g8b8";
++		};
++	};
++
++	memory@80000000 {
++		device_type = "memory";
++		reg = <0x0 0x80000000 0x3bc00000>,
++		      <0x0 0xc0000000 0x40000000>;
++	};
++
++	reserved-memory {
++		#address-cells = <2>;
++		#size-cells = <1>;
++		ranges;
++
++		ect@90000000 {
++			reg = <0x0 0x90000000 0x19000>;
++			no-map;
++		};
++
++		framebuffer@ec000000 {
++			reg = <0x0 0xec000000 0x8ca000>;
++			no-map;
++		};
++
++		/* Firmware-owned Wi-Fi and ABOX areas from the working probe. */
++		memory@e9000000 {
++			reg = <0x0 0xe9000000 0x400000>;
++			no-map;
++		};
++
++		memory@e9400000 {
++			reg = <0x0 0xe9400000 0xc00000>;
++			no-map;
++		};
++
++		memory@ea000000 {
++			reg = <0x0 0xea000000 0x20000>;
++			no-map;
++		};
++
++		ramoops@c0000000 {
++			compatible = "ramoops";
++			reg = <0x0 0xc0000000 0x100000>;
++			record-size = <0x10000>;
++			console-size = <0x10000>;
++			pmsg-size = <0x1000>;
++		};
++	};
++
++	/* Represent the existing bootloader-managed USB rails for this probe. */
++	usb_vdd10: regulator-usb-vdd10 {
++		compatible = "regulator-fixed";
++		regulator-name = "usb-vdd10";
++		regulator-min-microvolt = <1000000>;
++		regulator-max-microvolt = <1000000>;
++	};
++
++	usb_vdd33: regulator-usb-vdd33 {
++		compatible = "regulator-fixed";
++		regulator-name = "usb-vdd33";
++		regulator-min-microvolt = <3300000>;
++		regulator-max-microvolt = <3300000>;
++	};
++};
++
++&oscclk {
++	clock-frequency = <26000000>;
++};
++
++&mmc_0 {
++	bus-width = <8>;
++	cap-mmc-highspeed;
++	non-removable;
++	max-frequency = <52000000>;
++	clock-frequency = <800000000>;
++	samsung,dw-mshc-ciu-div = <3>;
++	samsung,dw-mshc-sdr-timing = <0 4>;
++	samsung,dw-mshc-ddr-timing = <2 4>;
++	pinctrl-names = "default";
++	pinctrl-0 = <&sd0_clk_fast_slew_rate_3x &sd0_cmd &sd0_rdqs
++		     &sd0_bus1 &sd0_bus4 &sd0_bus8>;
++	status = "okay";
++};
++
++&soc {
++	usb@13600000 {
++		compatible = "samsung,exynos7885-dwusb3";
++		ranges = <0x0 0x13600000 0x10000>;
++		clocks = <&cmu_fsys CLK_FSYS_USB30DRD_BUS_CLK_EARLY>,
++			 <&cmu_fsys CLK_FSYS_USB30DRD_REF_CLK>;
++		clock-names = "bus_early", "ref";
++		vdd10-supply = <&usb_vdd10>;
++		vdd33-supply = <&usb_vdd33>;
++		#address-cells = <1>;
++		#size-cells = <1>;
++
++		usb@0 {
++			compatible = "snps,dwc3";
++			reg = <0x0 0x10000>;
++			interrupts = <GIC_SPI 135 IRQ_TYPE_LEVEL_HIGH>;
++			phys = <&usbdrd_phy 0>;
++			phy-names = "usb2-phy";
++			dr_mode = "peripheral";
++			maximum-speed = "high-speed";
++			snps,quirk-frame-length-adjustment = <0x20>;
++		};
++	};
++
++	usbdrd_phy: phy@135d0000 {
++		compatible = "samsung,exynos7885-usbdrd-phy";
++		reg = <0x135d0000 0x100>;
++		clocks = <&cmu_fsys CLK_FSYS_USB30DRD_ACLK_20PHYCTRL>,
++			 <&cmu_fsys CLK_FSYS_USB20PHY_CLKCORE>;
++		clock-names = "phy", "ref";
++		samsung,pmu-syscon = <&pmu_system_controller>;
++		#phy-cells = <1>;
++	};
++};
+diff --git a/arch/arm64/boot/dts/exynos/exynos7904-t510-power.dts b/arch/arm64/boot/dts/exynos/exynos7904-t510-power.dts
+new file mode 100644
+--- /dev/null
++++ b/arch/arm64/boot/dts/exynos/exynos7904-t510-power.dts
+@@ -0,0 +1,78 @@
++// SPDX-License-Identifier: GPL-2.0
++#include "exynos7904-t510-probe.dts"
++#include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/input/input.h>
++
++/ {
++	gpio-keys {
++		compatible = "gpio-keys";
++		pinctrl-names = "default";
++		pinctrl-0 = <&probe_key_power>;
++
++		power-key {
++			label = "Power";
++			linux,code = <KEY_POWER>;
++			gpios = <&gpa1 7 GPIO_ACTIVE_LOW>;
++			wakeup-source;
++		};
++	};
++
++	thermal-zones {
++		cpu-thermal {
++			polling-delay-passive = <250>;
++			polling-delay = <1000>;
++			thermal-sensors = <&probe_tmu_cpu>;
++
++			trips {
++				cpu-crit {
++					temperature = <115000>;
++					hysteresis = <0>;
++					type = "critical";
++				};
++			};
++		};
++
++		gpu-thermal {
++			polling-delay-passive = <250>;
++			polling-delay = <1000>;
++			thermal-sensors = <&probe_tmu_gpu>;
++
++			trips {
++				gpu-crit {
++					temperature = <115000>;
++					hysteresis = <0>;
++					type = "critical";
++				};
++			};
++		};
++	};
++};
++
++&pinctrl_alive {
++	probe_key_power: key-power-pins {
++		samsung,pins = "gpa1-7";
++		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
++		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
++		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
++	};
++};
++
++&soc {
++	probe_tmu_cpu: thermal-sensor@10070000 {
++		compatible = "samsung,exynos7885-tmu";
++		reg = <0x10070000 0x400>;
++		interrupts = <GIC_SPI 231 IRQ_TYPE_LEVEL_HIGH>;
++		clocks = <&cmu_peri CLK_GOUT_TMU_PCLK>;
++		clock-names = "tmu_apbif";
++		#thermal-sensor-cells = <0>;
++	};
++
++	probe_tmu_gpu: thermal-sensor@10074000 {
++		compatible = "samsung,exynos7885-tmu";
++		reg = <0x10074000 0x400>;
++		interrupts = <GIC_SPI 280 IRQ_TYPE_LEVEL_HIGH>;
++		clocks = <&cmu_peri CLK_GOUT_TMU_PCLK>;
++		clock-names = "tmu_apbif";
++		#thermal-sensor-cells = <0>;
++	};
++};
+diff --git a/arch/arm64/boot/dts/exynos/exynos7904-t510-battery.dts b/arch/arm64/boot/dts/exynos/exynos7904-t510-battery.dts
+new file mode 100644
+--- /dev/null
++++ b/arch/arm64/boot/dts/exynos/exynos7904-t510-battery.dts
+@@ -0,0 +1,12 @@
++// SPDX-License-Identifier: GPL-2.0
++#include "exynos7904-t510-power.dts"
++
++/* The SM-T510 gauge is a separate I2C client from the charger PMIC. */
++&i2c_0 {
++	status = "okay";
++
++	fuel-gauge@3b {
++		compatible = "samsung,s2mu005-fg";
++		reg = <0x3b>;
++	};
++};
+diff --git a/arch/arm64/boot/dts/exynos/exynos7904-t510-thermistor.dts b/arch/arm64/boot/dts/exynos/exynos7904-t510-thermistor.dts
+new file mode 100644
+--- /dev/null
++++ b/arch/arm64/boot/dts/exynos/exynos7904-t510-thermistor.dts
+@@ -0,0 +1,22 @@
++// SPDX-License-Identifier: GPL-2.0
++#include "exynos7904-t510-battery.dts"
++
++/ {
++	/* The reference board uses an unmanaged ADC supply. No voltage is set. */
++	probe_adc_supply: regulator-adc {
++		compatible = "regulator-fixed";
++		regulator-name = "adc-supply";
++	};
++};
++
++&soc {
++	adc@120a0000 {
++		compatible = "samsung,exynos7885-adc";
++		reg = <0x120a0000 0x100>;
++		interrupts = <GIC_SPI 60 IRQ_TYPE_LEVEL_HIGH>;
++		clocks = <&cmu_core CLK_GOUT_ADC_S0>, <&cmu_core CLK_GOUT_ADC_S1>;
++		clock-names = "adc", "sclk";
++		#io-channel-cells = <1>;
++		vdd-supply = <&probe_adc_supply>;
++	};
++};
+diff --git a/drivers/clk/samsung/clk-exynos7885.c b/drivers/clk/samsung/clk-exynos7885.c
+--- a/drivers/clk/samsung/clk-exynos7885.c
++++ b/drivers/clk/samsung/clk-exynos7885.c
+@@ -18,8 +18,8 @@
+ 
+ /* NOTE: Must be equal to the last clock ID increased by one */
+ #define CLKS_NR_TOP			(CLK_MOUT_SHARED1_PLL + 1)
+-#define CLKS_NR_CORE			(CLK_GOUT_TREX_P_CORE_PCLK_P_CORE + 1)
+-#define CLKS_NR_PERI			(CLK_GOUT_WDT1_PCLK + 1)
++#define CLKS_NR_CORE			(CLK_GOUT_ADC_S1 + 1)
++#define CLKS_NR_PERI			(CLK_GOUT_TMU_PCLK + 1)
+ #define CLKS_NR_FSYS			(CLK_FSYS_USB30DRD_REF_CLK + 1)
+ 
+ /* ---- CMU_TOP ------------------------------------------------------------- */
+@@ -409,6 +409,7 @@
+ #define CLK_CON_GAT_GOUT_PERI_SYSREG_PERI_PCLK	0x20b0
+ #define CLK_CON_GAT_GOUT_PERI_WDT_CLUSTER0_PCLK	0x20b4
+ #define CLK_CON_GAT_GOUT_PERI_WDT_CLUSTER1_PCLK	0x20b8
++#define CLK_CON_GAT_GOUT_PERI_TMU_PCLK		0x2010
+ 
+ static const unsigned long peri_clk_regs[] __initconst = {
+ 	PLL_CON0_MUX_CLKCMU_PERI_BUS_USER,
+@@ -454,6 +455,7 @@
+ 	CLK_CON_GAT_GOUT_PERI_SYSREG_PERI_PCLK,
+ 	CLK_CON_GAT_GOUT_PERI_WDT_CLUSTER0_PCLK,
+ 	CLK_CON_GAT_GOUT_PERI_WDT_CLUSTER1_PCLK,
++	CLK_CON_GAT_GOUT_PERI_TMU_PCLK,
+ };
+ 
+ /* List of parent clocks for Muxes in CMU_PERI */
+@@ -561,6 +563,8 @@
+ 	     CLK_CON_GAT_GOUT_PERI_WDT_CLUSTER0_PCLK, 21, 0, 0),
+ 	GATE(CLK_GOUT_WDT1_PCLK, "gout_wdt1_pclk", "mout_peri_bus_user",
+ 	     CLK_CON_GAT_GOUT_PERI_WDT_CLUSTER1_PCLK, 21, 0, 0),
++	GATE(CLK_GOUT_TMU_PCLK, "gout_tmu_pclk", "mout_peri_bus_user",
++	     CLK_CON_GAT_GOUT_PERI_TMU_PCLK, 21, 0, 0),
+ };
+ 
+ static const struct samsung_cmu_info peri_cmu_info __initconst = {
+@@ -600,6 +604,8 @@
+ #define CLK_CON_GAT_GOUT_CORE_TREX_P_CORE_CCLK_P_CORE	0x216c
+ #define CLK_CON_GAT_GOUT_CORE_TREX_P_CORE_PCLK		0x2170
+ #define CLK_CON_GAT_GOUT_CORE_TREX_P_CORE_PCLK_P_CORE	0x2174
++#define CLK_CON_GAT_GOUT_CORE_ADC_S0			0x2178
++#define CLK_CON_GAT_GOUT_CORE_ADC_S1			0x217c
+ 
+ static const unsigned long core_clk_regs[] __initconst = {
+ 	PLL_CON0_MUX_CLKCMU_CORE_BUS_USER,
+@@ -616,6 +622,8 @@
+ 	CLK_CON_GAT_GOUT_CORE_TREX_P_CORE_CCLK_P_CORE,
+ 	CLK_CON_GAT_GOUT_CORE_TREX_P_CORE_PCLK,
+ 	CLK_CON_GAT_GOUT_CORE_TREX_P_CORE_PCLK_P_CORE,
++	CLK_CON_GAT_GOUT_CORE_ADC_S0,
++	CLK_CON_GAT_GOUT_CORE_ADC_S1,
+ };
+ 
+ /* List of parent clocks for Muxes in CMU_CORE */
+@@ -641,6 +649,10 @@
+ };
+ 
+ static const struct samsung_gate_clock core_gate_clks[] __initconst = {
++	GATE(CLK_GOUT_ADC_S0, "gout_adc_s0", "dout_core_busp",
++	     CLK_CON_GAT_GOUT_CORE_ADC_S0, 21, 0, 0),
++	GATE(CLK_GOUT_ADC_S1, "gout_adc_s1", "dout_core_busp",
++	     CLK_CON_GAT_GOUT_CORE_ADC_S1, 21, 0, 0),
+ 	/* CCI (interconnect) clock must be always running */
+ 	GATE(CLK_GOUT_CCI_ACLK, "gout_cci_aclk", "mout_core_cci_user",
+ 	     CLK_CON_GAT_GOUT_CORE_CCI_550_ACLK, 21, CLK_IS_CRITICAL, 0),
+diff --git a/drivers/cpuidle/Kconfig b/drivers/cpuidle/Kconfig
+--- a/drivers/cpuidle/Kconfig
++++ b/drivers/cpuidle/Kconfig
+@@ -86,3 +86,7 @@
+ config ARCH_NEEDS_CPU_IDLE_COUPLED
+ 	def_bool n
+ endmenu
++
++config ARM_SMT510_CPUIDLE_TEST
++	bool "SM-T510 per-core CPU idle diagnostic"
++	depends on ARM64 && ARM_PSCI_FW && CPU_IDLE && MFD_SYSCON
+diff --git a/drivers/cpuidle/Makefile b/drivers/cpuidle/Makefile
+--- a/drivers/cpuidle/Makefile
++++ b/drivers/cpuidle/Makefile
+@@ -42,3 +42,5 @@
+ ###############################################################################
+ # RISC-V drivers
+ obj-$(CONFIG_RISCV_SBI_CPUIDLE)		+= cpuidle-riscv-sbi.o
++
++obj-$(CONFIG_ARM_SMT510_CPUIDLE_TEST) += smt510-cpuidle.o
+diff --git a/drivers/cpuidle/cpuidle.c b/drivers/cpuidle/cpuidle.c
+--- a/drivers/cpuidle/cpuidle.c
++++ b/drivers/cpuidle/cpuidle.c
+@@ -212,6 +212,10 @@
+  * @drv: cpuidle driver for this cpu
+  * @index: index into the states table in @drv of the state to enter
+  */
++#ifdef CONFIG_ARM_SMT510_CPUIDLE_TEST
++void smt510_idle_observe(unsigned int cpu, bool timer_fallback);
++#endif
++
+ noinstr int cpuidle_enter_state(struct cpuidle_device *dev,
+ 				 struct cpuidle_driver *drv,
+ 				 int index)
+@@ -223,6 +227,11 @@
+ 	ktime_t time_start, time_end;
+ 
+ 	instrumentation_begin();
++
++#ifdef CONFIG_ARM_SMT510_CPUIDLE_TEST
++	if (index > 0)
++		smt510_idle_observe(dev->cpu, false);
++#endif
+ 
+ 	/*
+ 	 * Tell the time framework to switch to a broadcast timer because our
+@@ -230,6 +239,9 @@
+ 	 * CPU as a broadcast timer, this call may fail if it is not available.
+ 	 */
+ 	if (broadcast && tick_broadcast_enter()) {
++#ifdef CONFIG_ARM_SMT510_CPUIDLE_TEST
++		smt510_idle_observe(dev->cpu, true);
++#endif
+ 		index = find_deepest_state(drv, dev, target_state->exit_latency_ns,
+ 					   CPUIDLE_FLAG_TIMER_STOP, false);
+ 
+diff --git a/drivers/cpuidle/smt510-cpu-pmu.h b/drivers/cpuidle/smt510-cpu-pmu.h
+new file mode 100644
+--- /dev/null
++++ b/drivers/cpuidle/smt510-cpu-pmu.h
+@@ -0,0 +1,16 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef SMT510_CPU_PMU_H
++#define SMT510_CPU_PMU_H
++
++/* Exynos7885 PMUCAL core configuration offsets, keyed by MPIDR affinity. */
++static const struct {
++	unsigned int affinity;
++	unsigned int offset;
++} smt510_pmu_cores[] = {
++	{ 0x000, 0x2000 }, { 0x001, 0x2080 },
++	{ 0x100, 0x2200 }, { 0x101, 0x2280 },
++	{ 0x102, 0x2300 }, { 0x103, 0x2380 },
++	{ 0x200, 0x2100 }, { 0x201, 0x2180 },
++};
++
++#endif
+diff --git a/drivers/cpuidle/smt510-cpuidle.c b/drivers/cpuidle/smt510-cpuidle.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/cpuidle/smt510-cpuidle.c
+@@ -0,0 +1,234 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* Boot-only, one-core-at-a-time Exynos7904 CPU power-down experiment. */
++#include <linux/atomic.h>
++#include <linux/cpu.h>
++#include <linux/cpu_pm.h>
++#include <linux/cpuidle.h>
++#include <linux/ktime.h>
++#include <linux/mfd/syscon.h>
++#include <linux/mutex.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/psci.h>
++#include <linux/regmap.h>
++
++#include <asm/cpuidle.h>
++#include <asm/smp_plat.h>
++
++#include "smt510-cpu-pmu.h"
++
++#define SMT510_CORE_POWER_MASK 0xf
++#define SMT510_PSCI_CORE_SLEEP 0x10000
++#define SMT510_IDLE_WINDOW_MS 5000
++
++static DEFINE_MUTEX(test_lock);
++/* Deadline in milliseconds in the upper bits, CPU + 1 in the low byte. */
++static atomic64_t test_window = ATOMIC64_INIT(0);
++static struct regmap *pmu;
++static DEFINE_PER_CPU(unsigned int, core_offset);
++
++struct idle_counts {
++	unsigned int requested;
++	unsigned int timer_fallback;
++	unsigned int callback;
++	unsigned int psci_attempted;
++	unsigned int psci_returned;
++	unsigned int errors;
++};
++
++static DEFINE_PER_CPU(struct idle_counts, idle_counts);
++static int smt510_armed_cpu(void);
++
++void smt510_idle_observe(unsigned int cpu, bool timer_fallback);
++void smt510_idle_observe(unsigned int cpu, bool timer_fallback)
++{
++	if (smt510_armed_cpu() != cpu)
++		return;
++	if (timer_fallback)
++		this_cpu_inc(idle_counts.timer_fallback);
++	else
++		this_cpu_inc(idle_counts.requested);
++}
++
++static int smt510_core_sleep(u32 state)
++{
++	unsigned int offset = this_cpu_read(core_offset);
++	unsigned int config;
++	int ret, restore;
++
++	ret = regmap_read(pmu, offset, &config);
++	if (ret || (config & SMT510_CORE_POWER_MASK) != SMT510_CORE_POWER_MASK) {
++		pr_err_ratelimited("smt510-cpuidle: core %#x unexpected configuration (%d)\n",
++				   offset, ret);
++		goto disarm;
++	}
++
++	ret = regmap_update_bits(pmu, offset, SMT510_CORE_POWER_MASK, 0);
++	if (!ret) {
++		this_cpu_inc(idle_counts.psci_attempted);
++		ret = psci_cpu_suspend_enter(state);
++		if (!ret)
++			this_cpu_inc(idle_counts.psci_returned);
++	}
++
++	/* On a failed PSCI entry firmware may leave the core marked off. */
++	restore = regmap_update_bits(pmu, offset, SMT510_CORE_POWER_MASK,
++				     config & SMT510_CORE_POWER_MASK);
++	if (!ret && !restore)
++		return 0;
++	pr_err_ratelimited("smt510-cpuidle: core %#x entry=%d restore=%d\n",
++			   offset, ret, restore);
++
++disarm:
++	this_cpu_inc(idle_counts.errors);
++	atomic64_set(&test_window, 0);
++	return -EIO;
++}
++
++static int smt510_armed_cpu(void)
++{
++	u64 window = atomic64_read(&test_window);
++
++	if ((window >> 8) <= ktime_to_ms(ktime_get()))
++		return -1;
++	return (window & 0xff) - 1;
++}
++
++static __cpuidle int smt510_idle_enter(struct cpuidle_device *dev,
++				     struct cpuidle_driver *drv, int idx)
++{
++	if (idx && smt510_armed_cpu() != dev->cpu)
++		idx = 0;
++	if (idx)
++		this_cpu_inc(idle_counts.callback);
++
++	return CPU_PM_CPU_IDLE_ENTER_PARAM_RCU(smt510_core_sleep, idx,
++					       SMT510_PSCI_CORE_SLEEP);
++}
++
++static struct cpuidle_driver smt510_idle_driver = {
++	.name = "smt510-cpuidle-test",
++	.states = {
++		{ .name = "WFI", .desc = "ARM WFI", .enter = smt510_idle_enter,
++		  .exit_latency = 1, .target_residency = 1 },
++		{ .name = "C2", .desc = "Exynos per-core PSCI sleep",
++		  .enter = smt510_idle_enter, .exit_latency = 90,
++		  .target_residency = 3000,
++		  .flags = CPUIDLE_FLAG_OFF | CPUIDLE_FLAG_RCU_IDLE },
++	},
++	.state_count = 2,
++	.safe_state_index = 0,
++};
++
++static ssize_t arm_cpu_show(struct device *dev, struct device_attribute *attr,
++			   char *buf)
++{
++	return sysfs_emit(buf, "%d\n", smt510_armed_cpu());
++}
++
++static ssize_t arm_cpu_store(struct device *dev, struct device_attribute *attr,
++			    const char *buf, size_t count)
++{
++	int cpu, ret;
++
++	ret = kstrtoint(buf, 10, &cpu);
++	if (ret || cpu < -1 ||
++	    (cpu >= 0 && (cpu >= nr_cpu_ids || cpu >= 0xff || !cpu_online(cpu))))
++		return -EINVAL;
++
++	mutex_lock(&test_lock);
++	if (cpu == -1) {
++		atomic64_set(&test_window, 0);
++	} else if (smt510_armed_cpu() >= 0) {
++		mutex_unlock(&test_lock);
++		return -EBUSY;
++	} else {
++		u64 deadline = ktime_to_ms(ktime_get()) + SMT510_IDLE_WINDOW_MS;
++
++		atomic64_set(&test_window, (deadline << 8) | (cpu + 1));
++	}
++	mutex_unlock(&test_lock);
++	return count;
++}
++static DEVICE_ATTR_RW(arm_cpu);
++
++static ssize_t idle_counts_show(struct device *dev, struct device_attribute *attr,
++				char *buf)
++{
++	ssize_t len = 0;
++	unsigned int cpu;
++
++	for_each_possible_cpu(cpu) {
++		struct idle_counts *counts = &per_cpu(idle_counts, cpu);
++
++		len += sysfs_emit_at(buf, len,
++				    "cpu=%u requested=%u timer_fallback=%u callback=%u psci_attempted=%u psci_returned=%u errors=%u\n",
++				    cpu, READ_ONCE(counts->requested),
++				    READ_ONCE(counts->timer_fallback),
++				    READ_ONCE(counts->callback),
++				    READ_ONCE(counts->psci_attempted),
++				    READ_ONCE(counts->psci_returned), READ_ONCE(counts->errors));
++	}
++	return len;
++}
++static DEVICE_ATTR_RO(idle_counts);
++
++static struct attribute *smt510_idle_attrs[] = {
++	&dev_attr_arm_cpu.attr,
++	&dev_attr_idle_counts.attr,
++	NULL,
++};
++static const struct attribute_group smt510_idle_group = {
++	.attrs = smt510_idle_attrs,
++};
++
++static int smt510_idle_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	unsigned int cpu, i;
++	int ret;
++
++	if (!psci_ops.cpu_suspend || !psci_power_state_is_valid(SMT510_PSCI_CORE_SLEEP))
++		return -ENODEV;
++	pmu = syscon_regmap_lookup_by_phandle(dev->of_node, "samsung,diagnostic-pmu");
++	if (IS_ERR(pmu))
++		return PTR_ERR(pmu);
++	if (regmap_might_sleep(pmu))
++		return -EOPNOTSUPP;
++	if (of_property_read_bool(dev->of_node, "samsung,diagnostic-timer-stop"))
++		smt510_idle_driver.states[1].flags |= CPUIDLE_FLAG_TIMER_STOP;
++
++	for_each_possible_cpu(cpu) {
++		u64 affinity = cpu_logical_map(cpu);
++
++		for (i = 0; i < ARRAY_SIZE(smt510_pmu_cores); i++)
++			if (smt510_pmu_cores[i].affinity == affinity)
++				break;
++		if (i == ARRAY_SIZE(smt510_pmu_cores))
++			return -ENODEV;
++		per_cpu(core_offset, cpu) = smt510_pmu_cores[i].offset;
++	}
++
++	ret = cpuidle_register(&smt510_idle_driver, NULL);
++	if (ret)
++		return ret;
++	ret = devm_device_add_group(dev, &smt510_idle_group);
++	if (ret)
++		cpuidle_unregister(&smt510_idle_driver);
++	return ret;
++}
++
++static const struct of_device_id smt510_idle_of_match[] = {
++	{ .compatible = "samsung,smt510-cpuidle-test" },
++	{ }
++};
++
++static struct platform_driver smt510_idle_platform_driver = {
++	.probe = smt510_idle_probe,
++	.driver = {
++		.name = "smt510-cpuidle-test",
++		.of_match_table = smt510_idle_of_match,
++		.suppress_bind_attrs = true,
++	},
++};
++builtin_platform_driver(smt510_idle_platform_driver);
+diff --git a/drivers/iio/adc/exynos_adc.c b/drivers/iio/adc/exynos_adc.c
+--- a/drivers/iio/adc/exynos_adc.c
++++ b/drivers/iio/adc/exynos_adc.c
+@@ -125,6 +125,7 @@
+ struct exynos_adc_data {
+ 	int num_channels;
+ 	bool needs_sclk;
++	bool is_v3;
+ 	bool needs_adc_phy;
+ 	int phy_offset;
+ 	u32 mask;
+@@ -397,7 +398,36 @@
+ 	.start_conv	= exynos_adc_v2_start_conv,
+ };
+ 
++/* Exynos7885 ADCv3 uses the v2 control registers and data at 0x08. */
++static void exynos_adc_v3_init_hw(struct exynos_adc *info)
++{
++	writel(ADC_V2_CON1_SOFT_RESET, ADC_V2_CON1(info->regs));
++	writel(BIT(1), ADC_V2_CON1(info->regs));
++	writel(ADC_V2_CON2_C_TIME(6), ADC_V2_CON2(info->regs));
++	writel(1, ADC_V2_INT_EN(info->regs));
++}
++
++static void exynos_adc_v3_exit_hw(struct exynos_adc *info)
++{
++	u32 con = readl(ADC_V2_CON2(info->regs));
++
++	writel(con & ~ADC_V2_CON2_C_TIME(7), ADC_V2_CON2(info->regs));
++	writel(0, ADC_V2_INT_EN(info->regs));
++}
++
++static const struct exynos_adc_data exynos7885_adc_data = {
++	.num_channels = 12,
++	.mask = ADC_DATX_MASK,
++	.needs_sclk = true,
++	.is_v3 = true,
++	.init_hw = exynos_adc_v3_init_hw,
++	.exit_hw = exynos_adc_v3_exit_hw,
++	.clear_irq = exynos_adc_v2_clear_irq,
++	.start_conv = exynos_adc_v2_start_conv,
++};
++
+ static const struct of_device_id exynos_adc_match[] = {
++	{ .compatible = "samsung,exynos7885-adc", .data = &exynos7885_adc_data },
+ 	{
+ 		.compatible = "samsung,s3c6410-adc",
+ 		.data = &exynos_adc_s3c64xx_data,
+@@ -487,7 +517,7 @@
+ 	u32 mask = info->data->mask;
+ 
+ 	/* Read value */
+-	info->value = readl(ADC_V1_DATX(info->regs)) & mask;
++	info->value = readl(info->regs + (info->data->is_v3 ? 0x08 : 0x0c)) & mask;
+ 
+ 	/* clear irq */
+ 	if (info->data->clear_irq)
+@@ -538,6 +568,8 @@
+ 	ADC_CHANNEL(7, "adc7"),
+ 	ADC_CHANNEL(8, "adc8"),
+ 	ADC_CHANNEL(9, "adc9"),
++	ADC_CHANNEL(10, "adc10"),
++	ADC_CHANNEL(11, "adc11"),
+ };
+ 
+ static int exynos_adc_probe(struct platform_device *pdev)
+diff --git a/drivers/phy/samsung/phy-exynos5-usbdrd.c b/drivers/phy/samsung/phy-exynos5-usbdrd.c
+--- a/drivers/phy/samsung/phy-exynos5-usbdrd.c
++++ b/drivers/phy/samsung/phy-exynos5-usbdrd.c
+@@ -435,6 +435,7 @@
+ 	u32 pmu_offset_usbdrd0_phy;
+ 	u32 pmu_offset_usbdrd0_phy_ss;
+ 	u32 pmu_offset_usbdrd1_phy;
++	u32 ref_clk_rate;
+ };
+ 
+ /**
+@@ -1794,6 +1795,13 @@
+ 			return dev_err_probe(phy_drd->dev, -ENODEV,
+ 					     "failed to find phy reference clock\n");
+ 
++		if (phy_drd->drv_data->ref_clk_rate) {
++			ret = clk_set_rate(ref_clk, phy_drd->drv_data->ref_clk_rate);
++			if (ret)
++				return dev_err_probe(phy_drd->dev, ret,
++						     "failed to set PHY reference clock\n");
++		}
++
+ 		ref_rate = clk_get_rate(ref_clk);
+ 		ret = exynos5_rate_to_clk(ref_rate, &phy_drd->extrefclk);
+ 		if (ret)
+@@ -2040,6 +2048,19 @@
+ 	.n_core_clks		= ARRAY_SIZE(exynos5_core_clk_names),
+ 	.regulator_names	= exynos5_regulator_names,
+ 	.n_regulators		= ARRAY_SIZE(exynos5_regulator_names),
++};
++
++static const struct exynos5_usbdrd_phy_drvdata exynos7885_usbdrd_phy = {
++	.phy_cfg		= phy_cfg_exynos850,
++	.phy_ops		= &exynos850_usbdrd_phy_ops,
++	.pmu_offset_usbdrd0_phy	= EXYNOS7885_PHY_CTRL_USB20,
++	.clk_names		= exynos5_clk_names,
++	.n_clks			= ARRAY_SIZE(exynos5_clk_names),
++	.core_clk_names		= exynos5_core_clk_names,
++	.n_core_clks		= ARRAY_SIZE(exynos5_core_clk_names),
++	.regulator_names	= exynos5_regulator_names,
++	.n_regulators		= ARRAY_SIZE(exynos5_regulator_names),
++	.ref_clk_rate		= 50 * MHZ,
+ };
+ 
+ static const struct exynos5_usbdrd_phy_drvdata exynos850_usbdrd_phy = {
+@@ -2284,6 +2305,9 @@
+ 		.compatible = "samsung,exynos7870-usbdrd-phy",
+ 		.data = &exynos7870_usbdrd_phy
+ 	}, {
++		.compatible = "samsung,exynos7885-usbdrd-phy",
++		.data = &exynos7885_usbdrd_phy
++	}, {
+ 		.compatible = "samsung,exynos850-usbdrd-phy",
+ 		.data = &exynos850_usbdrd_phy
+ 	}, {
+diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -1097,4 +1097,18 @@
+ 	  the state of charge, temperature, cycle count, actual and design
+ 	  capacity, etc.
+ 
++config BATTERY_S2MU005_FG
++	tristate "Samsung S2MU005 PMIC fuel gauge"
++	help
++	  Say Y to enable support for the Samsung S2MU005 PMIC integrated
++	  fuel gauge.
++
++config CHARGER_S2MU005_T510_INHIBIT
++	bool "SM-T510 S2MU005 startup inhibit diagnostic"
++	depends on I2C && OF && REGMAP_I2C
++
++config CHARGER_T510_TYPEC_OBSERVE
++	bool "SM-T510 S2MM005 observation diagnostic"
++	depends on I2C && OF && GPIOLIB
++
+ endif # POWER_SUPPLY
+diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -125,3 +125,8 @@
+ obj-$(CONFIG_BATTERY_UG3105)	+= ug3105_battery.o
+ obj-$(CONFIG_CHARGER_QCOM_SMB2)	+= qcom_smbx.o
+ obj-$(CONFIG_FUEL_GAUGE_MM8013)	+= mm8013.o
++obj-$(CONFIG_BATTERY_S2MU005_FG) += s2mu005_fg.o
++
++obj-$(CONFIG_CHARGER_S2MU005_T510_INHIBIT) += s2mu005-inhibit.o
++
++obj-$(CONFIG_CHARGER_T510_TYPEC_OBSERVE) += s2mm005-observe.o
+diff --git a/drivers/power/supply/s2mu005_fg.c b/drivers/power/supply/s2mu005_fg.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/power/supply/s2mu005_fg.c
+@@ -0,0 +1,169 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * Samsung S2MU005 PMIC Integrated Fuel Gauge Driver
++ *
++ * Copyright (C) 2015 Samsung Electronics
++ * Copyright (C) 2023 Yassine Oudjana <y.oudjana@protonmail.com>
++ *
++ */
++
++#include <linux/i2c.h>
++#include <linux/irq.h>
++#include <linux/power_supply.h>
++#include <linux/regmap.h>
++
++#define S2MU005_REG_RVBAT		0x04
++#define S2MU005_REG_RCUR_CC		0x06
++#define S2MU005_REG_RSOC		0x08
++
++struct s2mu005_fg {
++	struct device *dev;
++	struct regmap *regmap;
++	struct power_supply *psy;
++};
++
++static const struct regmap_config s2mu005_fg_regmap_config = {
++	.reg_bits = 8,
++	.reg_stride = 2,
++	.val_bits = 16,
++};
++
++static irqreturn_t s2mu005_handle_irq(int irq, void *data)
++{
++	struct s2mu005_fg *fg = data;
++
++	power_supply_changed(fg->psy);
++
++	return IRQ_HANDLED;
++}
++
++static int s2mu005_fg_get_voltage(struct s2mu005_fg *fg, int *value)
++{
++	__le16 reg;
++	int ret;
++
++	ret = regmap_raw_read(fg->regmap, S2MU005_REG_RVBAT, &reg, sizeof(reg));
++	if (ret)
++		return ret;
++
++	*value = ((unsigned long)le16_to_cpu(reg) * 1000000) >> 13;
++
++	return 0;
++}
++
++static int s2mu005_fg_get_current(struct s2mu005_fg *fg, int *value)
++{
++	__le16 reg;
++	int ret;
++
++	ret = regmap_raw_read(fg->regmap, S2MU005_REG_RCUR_CC, &reg, sizeof(reg));
++	if (ret)
++		return ret;
++
++	*value = (-((long)(s16)le16_to_cpu(reg) * 1000000)) >> 12;
++
++	return 0;
++}
++
++static int s2mu005_fg_get_capacity(struct s2mu005_fg *fg, int *value)
++{
++	__le16 reg;
++	int ret;
++
++	ret = regmap_raw_read(fg->regmap, S2MU005_REG_RSOC, &reg, sizeof(reg));
++	if (ret)
++		return ret;
++
++	*value = clamp(((s16)le16_to_cpu(reg) * 100) >> 14, 0, 100);
++
++	return 0;
++}
++
++static const enum power_supply_property s2mu005_fg_properties[] = {
++	POWER_SUPPLY_PROP_VOLTAGE_NOW,
++	POWER_SUPPLY_PROP_CURRENT_NOW,
++	POWER_SUPPLY_PROP_CAPACITY,
++};
++
++static int s2mu005_fg_get_property(struct power_supply *psy,
++				   enum power_supply_property psp,
++				   union power_supply_propval *val)
++{
++	struct s2mu005_fg *fg = power_supply_get_drvdata(psy);
++	int ret = 0;
++
++	switch (psp) {
++	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
++		ret = s2mu005_fg_get_voltage(fg, &val->intval);
++		break;
++	case POWER_SUPPLY_PROP_CURRENT_NOW:
++		ret = s2mu005_fg_get_current(fg, &val->intval);
++		break;
++	case POWER_SUPPLY_PROP_CAPACITY:
++		ret = s2mu005_fg_get_capacity(fg, &val->intval);
++		break;
++	default:
++		return -EINVAL;
++	}
++
++	return ret;
++}
++
++static const struct power_supply_desc s2mu005_fg_desc = {
++	.name = "s2mu005-fg",
++	.type = POWER_SUPPLY_TYPE_BATTERY,
++	.properties = s2mu005_fg_properties,
++	.num_properties = ARRAY_SIZE(s2mu005_fg_properties),
++	.get_property = s2mu005_fg_get_property,
++};
++
++static int s2mu005_fg_i2c_probe(struct i2c_client *client)
++{
++	struct s2mu005_fg *fg;
++	struct power_supply_config psy_cfg = {};
++
++	fg = devm_kzalloc(&client->dev, sizeof(*fg), GFP_KERNEL);
++	if (!fg)
++		return -ENOMEM;
++
++	fg->regmap = devm_regmap_init_i2c(client, &s2mu005_fg_regmap_config);
++	if (IS_ERR(fg->regmap))
++		return PTR_ERR(fg->regmap);
++
++	fg->dev = &client->dev;
++
++	psy_cfg.drv_data = fg;
++	psy_cfg.fwnode = dev_fwnode(fg->dev);
++
++	i2c_set_clientdata(client, fg);
++
++	fg->psy = devm_power_supply_register(fg->dev, &s2mu005_fg_desc, &psy_cfg);
++	if (IS_ERR(fg->psy))
++		return PTR_ERR(fg->psy);
++
++	if (client->irq > 0)
++		return devm_request_threaded_irq(fg->dev, client->irq, NULL,
++						s2mu005_handle_irq, IRQF_ONESHOT,
++						s2mu005_fg_desc.name, fg);
++
++	return 0;
++}
++
++static const struct of_device_id s2mu005_fg_i2c_of_match_table[] = {
++	{ .compatible = "samsung,s2mu005-fg" },
++	{ },
++};
++MODULE_DEVICE_TABLE(of, s2mu005_fg_i2c_of_match_table);
++
++static struct i2c_driver s2mu005_fg_i2c_driver = {
++	.driver = {
++		.name = "s2mu005-fg",
++		.of_match_table = of_match_ptr(s2mu005_fg_i2c_of_match_table),
++	},
++	.probe = s2mu005_fg_i2c_probe,
++};
++module_i2c_driver(s2mu005_fg_i2c_driver);
++
++MODULE_AUTHOR("Yassine Oudjana <y.oudjana@protonmail.com>");
++MODULE_DESCRIPTION("Samsung S2MU005 PMIC fuel gauge driver");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/power/supply/s2mu005_charger.c b/drivers/power/supply/s2mu005_charger.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/power/supply/s2mu005_charger.c
+@@ -0,0 +1,670 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* S2MU005 5 V charger and OTG regulator. Register sequences from Samsung. */
++#include <linux/atomic.h>
++#include <linux/delay.h>
++#include <linux/iio/consumer.h>
++#include <linux/interrupt.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/power_supply.h>
++#include <linux/regmap.h>
++#include <linux/string.h>
++#include <linux/regulator/driver.h>
++#include <linux/workqueue.h>
++
++#include "s2mu005-thermistor.h"
++
++#define SC_STATUS0	0x08
++#define SC_STATUS3	0x0b
++#define SC_CTRL0	0x0e
++#define SC_MODE		GENMASK(2, 0)
++#define SC_CHG_EN	BIT(4)
++#define SC_BUCK		1
++#define SC_CHARGE	2
++#define SC_OTG		4
++#define SC_INPUT	0x10
++#define SC_OCP		0x12
++#define SC_BOOST_V	0x13
++#define SC_CC_COOL	0x14
++#define SC_CC		0x15
++#define SC_CV		0x16
++#define SC_TOPOFF	0x18
++#define SC_FREQ		0x19
++#define SC_WDT		0x1a
++#define SC_WDT_KICK	0x1b
++#define SC_OTG_EN	0x1d
++#define MUIC_DEVICE_TYPE1 0x4a
++#define MUIC_DCP	BIT(6)
++#define MUIC_CDP	BIT(5)
++
++struct s2mu005_charger {
++	struct device *dev;
++	struct regmap *map;
++	struct mutex lock;
++	struct iio_channel *thermistor;
++	struct power_supply *psy;
++	struct delayed_work work;
++	unsigned int revision;
++	unsigned int offset;
++	u32 adc_limits[4];
++	bool boost;
++	bool charging;
++	bool online;
++	bool full;
++	bool thermal_block;
++	bool suspended;
++	bool stopping;
++	int health;
++	int input_ua;
++	/* online, status, health and input limit as last reported */
++	int reported[4];
++	atomic_t gadget_ua;
++	int charge_code;
++};
++
++/* Caller holds lock, including during regulator callbacks. */
++static int s2mu005_charge_off(struct s2mu005_charger *chg)
++{
++	int ret, err;
++
++	ret = regmap_update_bits(chg->map, SC_CTRL0, SC_MODE,
++				 chg->revision >= 4 ? SC_BUCK : 0);
++	err = regmap_update_bits(chg->map, SC_WDT, 3, 1);
++	if (!ret)
++		ret = err;
++	if (!ret)
++		chg->charging = false;
++	return ret;
++}
++
++static int s2mu005_boost_off(struct s2mu005_charger *chg)
++{
++	int ret, err;
++
++	/* Do not enable charging until a valid sink contract is observed. */
++	ret = s2mu005_charge_off(chg);
++	err = regmap_update_bits(chg->map, 0x88, 0x0c, 0x08);
++	if (!ret)
++		ret = err;
++	err = regmap_write(chg->map, 0x98, chg->offset);
++	if (!ret)
++		ret = err;
++	err = regmap_update_bits(chg->map, 0x96, BIT(0), BIT(0));
++	if (!ret)
++		ret = err;
++	if (!ret)
++		chg->boost = false;
++	return ret;
++}
++
++static int s2mu005_vbus_enable(struct regulator_dev *rdev)
++{
++	struct s2mu005_charger *chg = rdev_get_drvdata(rdev);
++	unsigned int status = 0;
++	int ret;
++
++	mutex_lock(&chg->lock);
++	ret = s2mu005_charge_off(chg);
++	if (ret)
++		goto out;
++	/* Normal (non-factory) OTG sequence, including OCP offset workaround. */
++	ret = regmap_update_bits(chg->map, SC_OTG_EN, 0x0c, 0);
++	if (ret)
++		goto fail;
++	ret = regmap_update_bits(chg->map, SC_OCP, BIT(5), BIT(5));
++	if (ret)
++		goto fail;
++	ret = regmap_write(chg->map, 0x98,
++			   chg->offset > 50 ? chg->offset - 50 : 0);
++	if (ret)
++		goto fail;
++	ret = regmap_update_bits(chg->map, 0x96, BIT(0), 0);
++	if (ret)
++		goto fail;
++	ret = regmap_update_bits(chg->map, SC_CTRL0, SC_MODE, SC_OTG);
++	if (ret)
++		goto fail;
++	ret = regmap_update_bits(chg->map, 0x88, 0x0c, 0x0c);
++	if (ret)
++		goto fail;
++	usleep_range(5000, 6000);
++	ret = regmap_update_bits(chg->map, SC_OTG_EN, 0x0c, BIT(2));
++	if (ret)
++		goto fail;
++	ret = regmap_update_bits(chg->map, SC_OCP, BIT(5), 0);
++	if (ret)
++		goto fail;
++	ret = regmap_update_bits(chg->map, SC_FREQ, 0x60, 0x40);
++	if (ret)
++		goto fail;
++	/* Samsung's 1.5 A OCP threshold and switch-off-on-overcurrent setting. */
++	ret = regmap_update_bits(chg->map, SC_OCP, 0x3c, 0x2c);
++	if (ret)
++		goto fail;
++	/* Samsung clears bits 6:5 before programming the 5.1 V boost target. */
++	ret = regmap_update_bits(chg->map, SC_BOOST_V, 0x7f, 0x16);
++	if (ret)
++		goto fail;
++	chg->boost = true;
++	ret = regmap_read_poll_timeout(chg->map, SC_STATUS0, status,
++				       status & BIT(5), 5000, 100000);
++	if (ret)
++		dev_warn(chg->dev, "OTG boost lacks VMID: status0=%#x, error=%d\n",
++			 status, ret);
++	ret = 0;
++	goto out;
++fail:
++	if (s2mu005_boost_off(chg))
++		dev_err(chg->dev, "failed to stop boost after I/O error\n");
++out:
++	mutex_unlock(&chg->lock);
++	return ret;
++}
++
++static int s2mu005_vbus_disable(struct regulator_dev *rdev)
++{
++	struct s2mu005_charger *chg = rdev_get_drvdata(rdev);
++	int ret;
++
++	mutex_lock(&chg->lock);
++	ret = s2mu005_boost_off(chg);
++	mutex_unlock(&chg->lock);
++	return ret;
++}
++
++static int s2mu005_vbus_is_enabled(struct regulator_dev *rdev)
++{
++	struct s2mu005_charger *chg = rdev_get_drvdata(rdev);
++	unsigned int val;
++	int ret;
++
++	ret = regmap_read(chg->map, SC_CTRL0, &val);
++	return ret ? ret : (val & SC_MODE) == SC_OTG;
++}
++
++static const struct regulator_ops s2mu005_vbus_ops = {
++	.enable = s2mu005_vbus_enable,
++	.disable = s2mu005_vbus_disable,
++	.is_enabled = s2mu005_vbus_is_enabled,
++	.list_voltage = regulator_list_voltage_linear,
++};
++
++static const struct regulator_desc s2mu005_vbus_desc = {
++	.name = "s2mu005-vbus",
++	.of_match = "vbus",
++	.ops = &s2mu005_vbus_ops,
++	.type = REGULATOR_VOLTAGE,
++	.owner = THIS_MODULE,
++	.n_voltages = 1,
++	.min_uV = 5100000,
++	.fixed_uV = 5100000,
++};
++
++static int s2mu005_charge_on(struct s2mu005_charger *chg, int ua)
++{
++	int ret;
++
++	ret = regmap_update_bits(chg->map, SC_INPUT, 0x3f,
++				 (ua - 100000) / 50000);
++	if (ret)
++		return ret;
++	if (chg->charging)
++		return regmap_write_bits(chg->map, SC_WDT_KICK, BIT(0), BIT(0));
++
++	/* Older revisions need a temporary QBAT current and settling delay. */
++	if (chg->revision <= 2) {
++		ret = regmap_update_bits(chg->map, SC_CC, 0x3f, 33);
++		if (ret)
++			return ret;
++		msleep(20);
++	}
++	if (chg->revision < 4) {
++		ret = regmap_update_bits(chg->map, SC_CTRL0, SC_MODE, 0);
++		if (ret)
++			return ret;
++	}
++	if (chg->revision <= 2) {
++		msleep(50);
++		ret = regmap_update_bits(chg->map, 0x2a, BIT(3), 0);
++		if (ret)
++			return ret;
++	}
++	ret = regmap_update_bits(chg->map, SC_CTRL0, SC_MODE | SC_CHG_EN,
++				 SC_CHARGE | SC_CHG_EN);
++	if (ret)
++		return ret;
++	if (chg->revision <= 2) {
++		msleep(150);
++		ret = regmap_update_bits(chg->map, 0x2a, BIT(3), BIT(3));
++		if (ret)
++			return ret;
++	}
++	/* Battery charge limit; input is limited separately. */
++	ret = regmap_update_bits(chg->map, SC_CC, 0x3f, chg->charge_code);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(chg->map, SC_WDT_KICK, BIT(0), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(chg->map, SC_WDT, 3, 2);
++	if (!ret)
++		chg->charging = true;
++	return ret;
++}
++
++static int s2mu005_sink_current(struct s2mu005_charger *chg)
++{
++	union power_supply_propval val;
++	struct power_supply *source;
++	unsigned int device_type;
++	int ret, ua = 0, gadget_ua;
++
++	/* Lazy lookup avoids the Type-C controller/VBUS regulator probe cycle. */
++	source = power_supply_get_by_reference(dev_fwnode(chg->dev),
++					    "samsung,usb-port");
++	if (IS_ERR_OR_NULL(source))
++		return 0;
++	ret = power_supply_get_property(source, POWER_SUPPLY_PROP_ONLINE, &val);
++	if (ret || !val.intval)
++		goto out;
++	ret = power_supply_get_property(source, POWER_SUPPLY_PROP_VOLTAGE_MAX, &val);
++	if (ret || val.intval != 5000000)
++		goto out;
++	ret = power_supply_get_property(source, POWER_SUPPLY_PROP_CURRENT_MAX, &val);
++	if (!ret) {
++		ua = min(val.intval, 1500000);
++		/* The MUIC identifies BC1.2 chargers independently of Type-C Rp. */
++		ret = regmap_read(chg->map, MUIC_DEVICE_TYPE1, &device_type);
++		if (!ret && (device_type & (MUIC_DCP | MUIC_CDP)))
++			ua = 1500000;
++		else {
++			gadget_ua = atomic_read(&chg->gadget_ua);
++			if (gadget_ua > 100000)
++				ua = max(ua, gadget_ua);
++		}
++	}
++out:
++	power_supply_put(source);
++	return ua;
++}
++
++static int s2mu005_status(struct s2mu005_charger *chg)
++{
++	if (chg->boost || !chg->online)
++		return POWER_SUPPLY_STATUS_DISCHARGING;
++	if (!chg->charging)
++		return POWER_SUPPLY_STATUS_NOT_CHARGING;
++	return chg->full ? POWER_SUPPLY_STATUS_FULL :
++			   POWER_SUPPLY_STATUS_CHARGING;
++}
++
++/* Caller holds lock. Returns true if a reported property changed. */
++static bool s2mu005_update_reported(struct s2mu005_charger *chg)
++{
++	int cur[4] = {
++		chg->online && !chg->boost,
++		s2mu005_status(chg),
++		chg->health,
++		chg->boost ? 0 : chg->input_ua,
++	};
++
++	if (!memcmp(cur, chg->reported, sizeof(cur)))
++		return false;
++	memcpy(chg->reported, cur, sizeof(cur));
++	return true;
++}
++
++static void s2mu005_charge_work(struct work_struct *work)
++{
++	struct s2mu005_charger *chg = container_of(to_delayed_work(work),
++						struct s2mu005_charger, work);
++	unsigned int status = 0, event = 0, input_status = 0;
++	int adc = 0, ua, ret;
++	bool changed;
++
++	mutex_lock(&chg->lock);
++	if (chg->stopping || chg->suspended)
++		goto out;
++	if (chg->boost)
++		goto requeue;
++	ua = s2mu005_sink_current(chg);
++	if (!ua)
++		atomic_set(&chg->gadget_ua, 0);
++	ret = iio_read_channel_raw(chg->thermistor, &adc);
++	chg->online = ua > 0;
++	chg->thermal_block = s2mu005_thermal_block(chg->adc_limits, ret, adc,
++						    chg->thermal_block);
++	if (ret < 0) {
++		chg->health = POWER_SUPPLY_HEALTH_UNKNOWN;
++		goto disable;
++	}
++	chg->health = chg->thermal_block ? POWER_SUPPLY_HEALTH_UNSPEC_FAILURE :
++					 POWER_SUPPLY_HEALTH_GOOD;
++	ret = regmap_read(chg->map, SC_STATUS0, &status);
++	if (ret)
++		goto disable;
++	chg->full = (status & 0xf) == 8;
++	ret = regmap_read(chg->map, SC_STATUS3, &event);
++	if (ret)
++		goto disable;
++	chg->online = ua > 0 && (status & BIT(7));
++	if (!chg->online || chg->thermal_block || ua < 100000)
++		goto disable;
++	/* Only thermal shutdown and VSYS overvoltage are persistent faults. */
++	switch (event & 0x0f) {
++	case 1:
++	case 3:
++		chg->health = POWER_SUPPLY_HEALTH_UNSPEC_FAILURE;
++		goto disable;
++	case 5:
++		/* A watchdog suspension needs a full charger restart. */
++		ret = s2mu005_charge_off(chg);
++		if (ret)
++			goto disable;
++		break;
++	default:
++		break;
++	}
++	ret = regmap_read(chg->map, 0x09, &input_status);
++	if (ret)
++		goto disable;
++	if ((input_status & 0x70) != 0x30 &&
++	    (input_status & 0x70) != 0x50) {
++		chg->health = POWER_SUPPLY_HEALTH_UNSPEC_FAILURE;
++		goto disable;
++	}
++	ret = s2mu005_charge_on(chg, ua);
++	if (ret)
++		goto disable;
++	chg->input_ua = ua;
++	goto requeue;
++disable:
++	if (ua > 0)
++		dev_info_ratelimited(chg->dev,
++			"charge blocked: adc=%d status0=%#x status1=%#x status3=%#x current=%d\n",
++			adc, status, input_status, event, ua);
++	if (s2mu005_charge_off(chg))
++		dev_err_ratelimited(chg->dev, "failed to disable charging\n");
++	chg->input_ua = 0;
++requeue:
++	schedule_delayed_work(&chg->work, HZ);
++out:
++	/*
++	 * The work polls every second while a source is attached; only tell
++	 * user space about it when a reported property changed. Each uevent
++	 * wakes udev, UPower and the desktop's battery monitors.
++	 */
++	changed = s2mu005_update_reported(chg);
++	mutex_unlock(&chg->lock);
++	if (changed)
++		power_supply_changed(chg->psy);
++}
++
++static irqreturn_t s2mu005_charger_irq(int irq, void *data)
++{
++	struct s2mu005_charger *chg = data;
++
++	if (!READ_ONCE(chg->stopping) && !READ_ONCE(chg->suspended))
++		mod_delayed_work(system_wq, &chg->work, 0);
++	return IRQ_HANDLED;
++}
++
++static const enum power_supply_property s2mu005_properties[] = {
++	POWER_SUPPLY_PROP_ONLINE,
++	POWER_SUPPLY_PROP_STATUS,
++	POWER_SUPPLY_PROP_HEALTH,
++	POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
++};
++
++static int s2mu005_get_property(struct power_supply *psy,
++			       enum power_supply_property prop,
++			       union power_supply_propval *val)
++{
++	struct s2mu005_charger *chg = power_supply_get_drvdata(psy);
++	unsigned int status;
++	int ret = 0;
++
++	mutex_lock(&chg->lock);
++	switch (prop) {
++	case POWER_SUPPLY_PROP_ONLINE:
++		val->intval = chg->online && !chg->boost;
++		break;
++	case POWER_SUPPLY_PROP_STATUS:
++		ret = regmap_read(chg->map, SC_STATUS0, &status);
++		if (ret)
++			break;
++		chg->full = (status & 0xf) == 8;
++		val->intval = s2mu005_status(chg);
++		break;
++	case POWER_SUPPLY_PROP_HEALTH:
++		val->intval = chg->health;
++		break;
++	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
++		val->intval = chg->boost ? 0 : chg->input_ua;
++		break;
++	default:
++		ret = -EINVAL;
++	}
++	mutex_unlock(&chg->lock);
++	return ret;
++}
++
++static int s2mu005_set_property(struct power_supply *psy,
++			       enum power_supply_property prop,
++			       const union power_supply_propval *val)
++{
++	struct s2mu005_charger *chg = power_supply_get_drvdata(psy);
++
++	if (prop != POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT)
++		return -EINVAL;
++	if (val->intval < 0 || val->intval > 500000)
++		return -EINVAL;
++	/* Gadget callbacks may run with the DWC3 spinlock held. */
++	atomic_set(&chg->gadget_ua, val->intval);
++	mod_delayed_work(system_wq, &chg->work, 0);
++	return 0;
++}
++
++static int s2mu005_property_is_writeable(struct power_supply *psy,
++					 enum power_supply_property prop)
++{
++	return prop == POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT;
++}
++
++static const struct power_supply_desc s2mu005_psy_desc = {
++	.name = "s2mu005-charger",
++	.type = POWER_SUPPLY_TYPE_USB,
++	.properties = s2mu005_properties,
++	.num_properties = ARRAY_SIZE(s2mu005_properties),
++	.get_property = s2mu005_get_property,
++	.set_property = s2mu005_set_property,
++	.property_is_writeable = s2mu005_property_is_writeable,
++};
++
++static void s2mu005_stop(void *data)
++{
++	struct s2mu005_charger *chg = data;
++
++	mutex_lock(&chg->lock);
++	chg->stopping = true;
++	mutex_unlock(&chg->lock);
++	cancel_delayed_work_sync(&chg->work);
++	mutex_lock(&chg->lock);
++	if (s2mu005_boost_off(chg))
++		dev_err(chg->dev, "failed to turn off power\n");
++	mutex_unlock(&chg->lock);
++}
++
++static int s2mu005_charger_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct power_supply_config psy_cfg = {};
++	struct regulator_config reg_cfg = {};
++	struct regulator_dev *rdev;
++	struct power_supply_battery_info *battery;
++	struct s2mu005_charger *chg;
++	unsigned int trim;
++	int ret, i, irq;
++
++	chg = devm_kzalloc(dev, sizeof(*chg), GFP_KERNEL);
++	if (!chg)
++		return -ENOMEM;
++	chg->dev = dev;
++	chg->map = dev_get_regmap(dev->parent, NULL);
++	if (!chg->map)
++		return -ENODEV;
++	mutex_init(&chg->lock);
++	INIT_DELAYED_WORK(&chg->work, s2mu005_charge_work);
++	platform_set_drvdata(pdev, chg);
++	chg->health = POWER_SUPPLY_HEALTH_UNKNOWN;
++	chg->thermal_block = true;
++	chg->thermistor = devm_iio_channel_get(dev, "battery-temperature");
++	if (IS_ERR(chg->thermistor))
++		return dev_err_probe(dev, PTR_ERR(chg->thermistor), "no thermistor\n");
++	ret = device_property_read_u32_array(dev, "samsung,temperature-adc-limits",
++					     chg->adc_limits, 4);
++	if (ret)
++		return ret;
++	for (i = 1; i < 4; i++)
++		if (chg->adc_limits[i] <= chg->adc_limits[i - 1])
++			return -EINVAL;
++	ret = regmap_read(chg->map, 0x73, &chg->revision);
++	if (ret)
++		return ret;
++	chg->revision &= 0x0f;
++	ret = regmap_read(chg->map, 0x98, &chg->offset);
++	if (ret)
++		return ret;
++	ret = regmap_read(chg->map, 0x96, &trim);
++	if (ret)
++		return ret;
++	if (!(trim & BIT(0)))
++		chg->offset = min(chg->offset + 50, 255U);
++	ret = s2mu005_boost_off(chg);
++	if (ret)
++		return ret;
++	/* Samsung keeps CHG_EN asserted and selects off/buck/charge/boost by mode. */
++	ret = regmap_update_bits(chg->map, SC_CTRL0, SC_CHG_EN, SC_CHG_EN);
++	if (ret)
++		return ret;
++	psy_cfg.drv_data = chg;
++	psy_cfg.fwnode = dev_fwnode(dev);
++	chg->psy = devm_power_supply_register(dev, &s2mu005_psy_desc, &psy_cfg);
++	if (IS_ERR(chg->psy))
++		return PTR_ERR(chg->psy);
++	ret = power_supply_get_battery_info(chg->psy, &battery);
++	if (ret)
++		return ret;
++	if (battery->constant_charge_voltage_max_uv < 3900000 ||
++	    battery->constant_charge_voltage_max_uv > 4400000 ||
++	    battery->constant_charge_current_max_ua < 100000 ||
++	    battery->constant_charge_current_max_ua > 2600000 ||
++	    battery->charge_term_current_ua < 100000 ||
++	    battery->charge_term_current_ua > 475000) {
++		power_supply_put_battery_info(chg->psy, battery);
++		return -EINVAL;
++	}
++	chg->charge_code = (battery->constant_charge_current_max_ua - 100000) /
++			  50000 + 1;
++	ret = regmap_update_bits(chg->map, SC_CV, 0x7e,
++				 (battery->constant_charge_voltage_max_uv - 3900000) /
++				 10000 << 1);
++	if (!ret)
++		ret = regmap_update_bits(chg->map, SC_CC_COOL, 0x3f,
++					 min(chg->charge_code, 19));
++	if (!ret)
++		ret = regmap_write(chg->map, SC_TOPOFF,
++				   (battery->charge_term_current_ua - 100000) / 25000);
++	power_supply_put_battery_info(chg->psy, battery);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(chg->map, 0x20, 0x3f, 0x35);
++	if (ret)
++		return ret;
++	if (chg->revision == 3) {
++		ret = regmap_update_bits(chg->map, 0xaf, BIT(7), BIT(7));
++		if (ret)
++			return ret;
++	}
++	reg_cfg.dev = dev;
++	reg_cfg.driver_data = chg;
++	reg_cfg.of_node = dev->of_node;
++	rdev = devm_regulator_register(dev, &s2mu005_vbus_desc, &reg_cfg);
++	if (IS_ERR(rdev))
++		return PTR_ERR(rdev);
++	ret = devm_add_action_or_reset(dev, s2mu005_stop, chg);
++	if (ret)
++		return ret;
++	for (i = 0; i < 3; i++) {
++		irq = platform_get_irq(pdev, i);
++		if (irq < 0)
++			return irq;
++		ret = devm_request_threaded_irq(dev, irq, NULL, s2mu005_charger_irq,
++						IRQF_ONESHOT, dev_name(dev), chg);
++		if (ret)
++			return ret;
++	}
++	schedule_delayed_work(&chg->work, 0);
++	return 0;
++}
++
++static void s2mu005_charger_shutdown(struct platform_device *pdev)
++{
++	s2mu005_stop(platform_get_drvdata(pdev));
++}
++
++static int s2mu005_charger_suspend(struct device *dev)
++{
++	struct s2mu005_charger *chg = dev_get_drvdata(dev);
++	int ret = 0;
++
++	mutex_lock(&chg->lock);
++	chg->suspended = true;
++	if (!chg->boost)
++		ret = s2mu005_charge_off(chg);
++	mutex_unlock(&chg->lock);
++	cancel_delayed_work_sync(&chg->work);
++	if (ret) {
++		mutex_lock(&chg->lock);
++		chg->suspended = false;
++		mutex_unlock(&chg->lock);
++		mod_delayed_work(system_wq, &chg->work, 0);
++	}
++	return ret;
++}
++
++static int s2mu005_charger_resume(struct device *dev)
++{
++	struct s2mu005_charger *chg = dev_get_drvdata(dev);
++
++	mutex_lock(&chg->lock);
++	chg->suspended = false;
++	mutex_unlock(&chg->lock);
++	mod_delayed_work(system_wq, &chg->work, 0);
++	return 0;
++}
++
++static DEFINE_SIMPLE_DEV_PM_OPS(s2mu005_charger_pm,
++			      s2mu005_charger_suspend, s2mu005_charger_resume);
++
++static const struct of_device_id s2mu005_charger_match[] = {
++	{ .compatible = "samsung,s2mu005-charger" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, s2mu005_charger_match);
++
++static struct platform_driver s2mu005_charger_driver = {
++	.probe = s2mu005_charger_probe,
++	.shutdown = s2mu005_charger_shutdown,
++	.driver = {
++		.name = "s2mu005-charger",
++		.of_match_table = s2mu005_charger_match,
++		.pm = pm_sleep_ptr(&s2mu005_charger_pm),
++	},
++};
++module_platform_driver(s2mu005_charger_driver);
++
++MODULE_DESCRIPTION("Samsung S2MU005 charger and OTG regulator");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/power/supply/s2mu005-inhibit.c b/drivers/power/supply/s2mu005-inhibit.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/power/supply/s2mu005-inhibit.c
+@@ -0,0 +1,378 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* SM-T510 bring-up diagnostic. Inhibit the observed revision 4 charger. */
++#include <linux/delay.h>
++#include <linux/i2c.h>
++#include <linux/interrupt.h>
++#include <linux/ktime.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/property.h>
++#include <linux/regmap.h>
++
++#define S2MU005_REVISION 0x73
++#define S2MU005_CONTROL0 0x0e
++#define S2MU005_STATUS0 0x08
++#define S2MU005_INPUT_STATUS 0x09
++#define S2MU005_EVENT_STATUS 0x0b
++#define S2MU005_INPUT_LIMIT 0x10
++#define S2MU005_WATCHDOG 0x1a
++#define S2MU005_MODE_MASK 0x07
++#define S2MU005_MODE_OFF 0
++#define S2MU005_MODE_BUCK 1
++#define S2MU005_MODE_CHARGE 2
++#define S2MU005_INPUT_LIMIT_MASK 0x3f
++#define S2MU005_INPUT_100MA 0
++#define S2MU005_INPUT_500MA 8
++#define S2MU005_WATCHDOG_MASK 0x03
++#define S2MU005_WATCHDOG_DISABLED 1
++#define S2MU005_CHG_IRQ_STATUS 0x00
++#define S2MU005_CHG_IRQ_MASK 0x01
++#define S2MU005_FLASH_IRQ_MASK 0x03
++#define S2MU005_MUIC_IRQ1_MASK 0x06
++#define S2MU005_MUIC_IRQ2_MASK 0x07
++
++struct s2mu005_inhibit {
++	struct device *dev;
++	struct regmap *map;
++	struct mutex lock;
++	unsigned int before;
++	unsigned int after;
++};
++
++static const struct regmap_config s2mu005_inhibit_regmap = {
++	.reg_bits = 8,
++	.val_bits = 8,
++	.max_register = S2MU005_REVISION,
++};
++
++static ssize_t startup_show(struct device *dev,
++			    struct device_attribute *attr, char *buf)
++{
++	const struct s2mu005_inhibit *state = dev_get_drvdata(dev);
++
++	return sysfs_emit(buf, "charger_inhibit revision=4 before=%#x after=%#x\n",
++			  state->before, state->after);
++}
++static DEVICE_ATTR_RO(startup);
++
++static ssize_t s2mu005_read_status(const struct s2mu005_inhibit *state, char *buf)
++{
++	unsigned int control, status, input, limit, watchdog, event;
++	int ret;
++
++	ret = regmap_read(state->map, S2MU005_CONTROL0, &control);
++	if (ret)
++		return ret;
++	ret = regmap_read(state->map, S2MU005_STATUS0, &status);
++	if (ret)
++		return ret;
++	ret = regmap_read(state->map, S2MU005_INPUT_STATUS, &input);
++	if (ret)
++		return ret;
++	ret = regmap_read(state->map, S2MU005_INPUT_LIMIT, &limit);
++	if (ret)
++		return ret;
++	ret = regmap_read(state->map, S2MU005_WATCHDOG, &watchdog);
++	if (ret)
++		return ret;
++	ret = regmap_read(state->map, S2MU005_EVENT_STATUS, &event);
++	if (ret)
++		return ret;
++
++	return sysfs_emit(buf, "charger revision=4 ctrl0=%#x mode=%u chg_en=%u status0=%#x input_status=%#x input_limit=%#x watchdog=%#x event=%#x\n",
++			  control, control & S2MU005_MODE_MASK, !!(control & 0x10),
++			  status, input, limit, watchdog, event);
++}
++
++static ssize_t status_show(struct device *dev,
++			   struct device_attribute *attr, char *buf)
++{
++	struct s2mu005_inhibit *state = dev_get_drvdata(dev);
++	ssize_t ret;
++
++	mutex_lock(&state->lock);
++	ret = s2mu005_read_status(state, buf);
++	mutex_unlock(&state->lock);
++	return ret;
++}
++static DEVICE_ATTR_RO(status);
++
++static ssize_t edge_sample_show(struct device *dev,
++			       struct device_attribute *attr, char *buf)
++{
++	struct s2mu005_inhibit *state = dev_get_drvdata(dev);
++	unsigned int control, input;
++	u64 start, end;
++	int ret;
++
++	mutex_lock(&state->lock);
++	start = ktime_get_boottime_ns();
++	ret = regmap_read(state->map, S2MU005_CONTROL0, &control);
++	if (!ret)
++		ret = regmap_read(state->map, S2MU005_INPUT_STATUS, &input);
++	end = ktime_get_boottime_ns();
++	mutex_unlock(&state->lock);
++	if (ret)
++		return ret;
++	return sysfs_emit(buf, "%llu %llu %#x %#x\n", start, end, control, input);
++}
++static DEVICE_ATTR_RO(edge_sample);
++
++static ssize_t irq_masks_show(struct device *dev,
++			      struct device_attribute *attr, char *buf)
++{
++	struct s2mu005_inhibit *state = dev_get_drvdata(dev);
++	const unsigned int regs[] = {
++		S2MU005_CHG_IRQ_MASK, S2MU005_FLASH_IRQ_MASK,
++		S2MU005_MUIC_IRQ1_MASK, S2MU005_MUIC_IRQ2_MASK,
++	};
++	unsigned int masks[ARRAY_SIZE(regs)];
++	int i, ret = 0;
++
++	mutex_lock(&state->lock);
++	for (i = 0; i < ARRAY_SIZE(regs); i++) {
++		ret = regmap_read(state->map, regs[i], &masks[i]);
++		if (ret)
++			break;
++	}
++	mutex_unlock(&state->lock);
++	if (ret)
++		return ret;
++	return sysfs_emit(buf, "charger_irq_masks chg=%#x flash=%#x muic1=%#x muic2=%#x\n",
++			  masks[0], masks[1], masks[2], masks[3]);
++}
++static DEVICE_ATTR_RO(irq_masks);
++
++static struct attribute *s2mu005_inhibit_attrs[] = {
++	&dev_attr_startup.attr,
++	&dev_attr_status.attr,
++	&dev_attr_edge_sample.attr,
++	&dev_attr_irq_masks.attr,
++	NULL,
++};
++ATTRIBUTE_GROUPS(s2mu005_inhibit);
++
++static int s2mu005_select_all_off(struct device *dev, struct regmap *map, bool log)
++{
++	unsigned int saved_limit, limit, watchdog;
++	int ret, restore_ret, watchdog_ret = 0;
++
++	ret = regmap_read(map, S2MU005_INPUT_LIMIT, &saved_limit);
++	if (ret)
++		return ret;
++
++	/* The SM-T510 vendor driver prepares BC1.2 before mode 0 on revision 4. */
++	ret = regmap_write_bits(map, S2MU005_INPUT_LIMIT,
++				S2MU005_INPUT_LIMIT_MASK, S2MU005_INPUT_500MA);
++	if (!ret) {
++		usleep_range(1950, 2050);
++		ret = regmap_write_bits(map, S2MU005_INPUT_LIMIT,
++					S2MU005_INPUT_LIMIT_MASK, S2MU005_INPUT_100MA);
++	}
++	if (!ret) {
++		usleep_range(1950, 2050);
++		ret = regmap_update_bits(map, S2MU005_CONTROL0,
++					 S2MU005_MODE_MASK, S2MU005_MODE_OFF);
++	}
++	restore_ret = regmap_write_bits(map, S2MU005_INPUT_LIMIT,
++					S2MU005_INPUT_LIMIT_MASK, saved_limit);
++	if (!ret)
++		watchdog_ret = regmap_update_bits(map, S2MU005_WATCHDOG,
++						  S2MU005_WATCHDOG_MASK,
++						  S2MU005_WATCHDOG_DISABLED);
++	if (restore_ret)
++		dev_err(dev, "input-limit restore failed: %d\n", restore_ret);
++	if (ret || restore_ret || watchdog_ret)
++		return ret ?: (restore_ret ?: watchdog_ret);
++	ret = regmap_read(map, S2MU005_INPUT_LIMIT, &limit);
++	if (ret)
++		return ret;
++	ret = regmap_read(map, S2MU005_WATCHDOG, &watchdog);
++	if (ret)
++		return ret;
++	if (((limit ^ saved_limit) & S2MU005_INPUT_LIMIT_MASK) ||
++	    (watchdog & S2MU005_WATCHDOG_MASK) != S2MU005_WATCHDOG_DISABLED)
++		return dev_err_probe(dev, -EIO, "input-limit or watchdog readback mismatch\n");
++	if (log)
++		dev_info(dev, "all-off input limit restored: %#x -> %#x, watchdog %#x\n",
++			 saved_limit, limit, watchdog);
++	return 0;
++}
++
++enum { S2MU005_VBUS_IRQ = 7 };
++
++static const struct regmap_irq s2mu005_chg_irqs[] = {
++	REGMAP_IRQ_REG(0, 0, BIT(0)),
++	REGMAP_IRQ_REG(1, 0, BIT(1)),
++	REGMAP_IRQ_REG(2, 0, BIT(2)),
++	REGMAP_IRQ_REG(3, 0, BIT(3)),
++	REGMAP_IRQ_REG(4, 0, BIT(4)),
++	REGMAP_IRQ_REG(5, 0, BIT(5)),
++	REGMAP_IRQ_REG(6, 0, BIT(6)),
++	REGMAP_IRQ_REG(S2MU005_VBUS_IRQ, 0, BIT(7)),
++};
++
++static const struct regmap_irq_chip s2mu005_chg_irq_chip = {
++	.name = "s2mu005-inhibit",
++	.status_base = S2MU005_CHG_IRQ_STATUS,
++	.mask_base = S2MU005_CHG_IRQ_MASK,
++	.num_regs = 1,
++	.irqs = s2mu005_chg_irqs,
++	.num_irqs = ARRAY_SIZE(s2mu005_chg_irqs),
++};
++
++static irqreturn_t s2mu005_vbus_thread(int irq, void *data)
++{
++	struct s2mu005_inhibit *state = data;
++	struct device *dev = state->dev;
++	u64 entered = ktime_get_boottime_ns();
++	unsigned int control, input, after, mode;
++	int ret;
++
++	mutex_lock(&state->lock);
++	ret = regmap_read(state->map, S2MU005_CONTROL0, &control);
++	if (ret)
++		goto out;
++	ret = regmap_read(state->map, S2MU005_INPUT_STATUS, &input);
++	if (ret)
++		goto out;
++	mode = control & S2MU005_MODE_MASK;
++	if (mode == S2MU005_MODE_OFF) {
++		dev_info(dev, "charger_vbus already-off entry_ns=%llu ctrl0=%#x input_status=%#x\n",
++			 entered, control, input);
++		goto out;
++	}
++	if (mode != S2MU005_MODE_CHARGE && mode != S2MU005_MODE_BUCK) {
++		ret = -EINVAL;
++		goto out;
++	}
++	ret = s2mu005_select_all_off(dev, state->map, false);
++	if (ret)
++		goto out;
++	ret = regmap_read(state->map, S2MU005_CONTROL0, &after);
++	if (ret)
++		goto out;
++	if (after != (control & ~S2MU005_MODE_MASK)) {
++		dev_err(dev, "charger_vbus unexpected readback ctrl0=%#x\n", after);
++		ret = -EIO;
++		goto out;
++	}
++	dev_info(dev, "charger_vbus inhibit entry_ns=%llu elapsed_ns=%llu ctrl0=%#x->%#x input_status=%#x\n",
++		 entered, ktime_get_boottime_ns() - entered, control, after, input);
++out:
++	if (ret)
++		dev_err_ratelimited(dev, "charger_vbus failed entry_ns=%llu error=%d\n",
++				    entered, ret);
++	mutex_unlock(&state->lock);
++	return IRQ_HANDLED;
++}
++
++static int s2mu005_register_vbus_irq(struct i2c_client *client,
++				    struct s2mu005_inhibit *state)
++{
++	struct device *dev = &client->dev;
++	struct regmap_irq_chip_data *chip;
++	int ret, irq;
++
++	if (client->irq <= 0)
++		return -EINVAL;
++
++	/* These unused blocks share the PMIC pin in the SM-T510 board port. */
++	ret = regmap_write(state->map, S2MU005_FLASH_IRQ_MASK, 0xff);
++	if (ret)
++		return ret;
++	ret = regmap_write(state->map, S2MU005_MUIC_IRQ1_MASK, 0xff);
++	if (ret)
++		return ret;
++	ret = regmap_write(state->map, S2MU005_MUIC_IRQ2_MASK, 0xff);
++	if (ret)
++		return ret;
++	ret = devm_regmap_add_irq_chip(dev, state->map, client->irq, IRQF_ONESHOT,
++				       0, &s2mu005_chg_irq_chip, &chip);
++	if (ret)
++		return ret;
++	irq = regmap_irq_get_virq(chip, S2MU005_VBUS_IRQ);
++	if (irq <= 0)
++		return irq ?: -EINVAL;
++	ret = devm_request_threaded_irq(dev, irq, NULL, s2mu005_vbus_thread,
++					IRQF_ONESHOT, "s2mu005-inhibit-vbus", state);
++	if (!ret)
++		dev_info(dev, "charger_vbus ready parent=%d child=%d\n", client->irq, irq);
++	return ret;
++}
++
++static int s2mu005_inhibit_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	struct s2mu005_inhibit *state;
++	unsigned int revision, mode, expected, target;
++	int ret;
++
++	state = devm_kzalloc(dev, sizeof(*state), GFP_KERNEL);
++	if (!state)
++		return -ENOMEM;
++	state->dev = dev;
++	mutex_init(&state->lock);
++	state->map = devm_regmap_init_i2c(client, &s2mu005_inhibit_regmap);
++	if (IS_ERR(state->map))
++		return PTR_ERR(state->map);
++	ret = regmap_read(state->map, S2MU005_REVISION, &revision);
++	if (ret)
++		return dev_err_probe(dev, ret, "cannot read charger revision\n");
++	if ((revision & 0x0f) != 4)
++		return dev_err_probe(dev, -ENODEV, "unexpected charger revision %#x\n", revision);
++	ret = regmap_read(state->map, S2MU005_CONTROL0, &state->before);
++	if (ret)
++		return dev_err_probe(dev, ret, "cannot read startup mode\n");
++	mode = state->before & S2MU005_MODE_MASK;
++	target = device_property_read_bool(dev, "samsung,all-off") ?
++		 S2MU005_MODE_OFF : S2MU005_MODE_BUCK;
++	if (mode != S2MU005_MODE_CHARGE && mode != S2MU005_MODE_BUCK && mode != target)
++		return dev_err_probe(dev, -EINVAL, "unexpected startup mode %u\n", mode);
++	if (target == S2MU005_MODE_OFF) {
++		ret = s2mu005_select_all_off(dev, state->map, true);
++		if (ret)
++			return dev_err_probe(dev, ret, "cannot complete Samsung all-off sequence\n");
++	} else if (mode == S2MU005_MODE_CHARGE) {
++		ret = regmap_update_bits(state->map, S2MU005_CONTROL0,
++					 S2MU005_MODE_MASK, S2MU005_MODE_BUCK);
++		if (ret)
++			return dev_err_probe(dev, ret, "cannot inhibit startup charging\n");
++	}
++	ret = regmap_read(state->map, S2MU005_CONTROL0, &state->after);
++	if (ret)
++		return dev_err_probe(dev, ret, "cannot verify startup inhibit\n");
++	expected = (state->before & ~S2MU005_MODE_MASK) | target;
++	if (state->after != expected)
++		return dev_err_probe(dev, -EIO, "startup inhibit readback %#x, expected %#x\n",
++			     state->after, expected);
++	dev_set_drvdata(dev, state);
++	dev_info(dev, "startup inhibit verified: control %#x -> %#x\n",
++		 state->before, state->after);
++	if (device_property_read_bool(dev, "samsung,vbus-irq-diagnostic")) {
++		if (target != S2MU005_MODE_OFF)
++			return -EINVAL;
++		ret = s2mu005_register_vbus_irq(client, state);
++		if (ret)
++			return dev_err_probe(dev, ret, "cannot register charger VBUS IRQ\n");
++	}
++	return 0;
++}
++
++static const struct of_device_id s2mu005_inhibit_of_match[] = {
++	{ .compatible = "samsung,s2mu005-t510-inhibit" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, s2mu005_inhibit_of_match);
++
++static struct i2c_driver s2mu005_inhibit_driver = {
++	.driver = {
++		.name = "s2mu005-t510-inhibit",
++		.of_match_table = s2mu005_inhibit_of_match,
++		.dev_groups = s2mu005_inhibit_groups,
++	},
++	.probe = s2mu005_inhibit_probe,
++};
++module_i2c_driver(s2mu005_inhibit_driver);
++
++MODULE_LICENSE("GPL");
+diff --git a/drivers/power/supply/s2mu005-thermistor.h b/drivers/power/supply/s2mu005-thermistor.h
+new file mode 100644
+--- /dev/null
++++ b/drivers/power/supply/s2mu005-thermistor.h
+@@ -0,0 +1,20 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef S2MU005_THERMISTOR_H
++#define S2MU005_THERMISTOR_H
++
++static inline bool s2mu005_thermal_block(const unsigned int limits[4],
++					 int adc_status, int reading, bool blocked)
++{
++	unsigned int raw;
++
++	if (adc_status < 0 || reading < 0)
++		return true;
++	raw = reading;
++	if (raw <= limits[0] || raw >= limits[3])
++		return true;
++	if (raw >= limits[1] && raw <= limits[2])
++		return false;
++	return blocked;
++}
++
++#endif
+diff --git a/drivers/power/supply/s2mm005-observe.c b/drivers/power/supply/s2mm005-observe.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/power/supply/s2mm005-observe.c
+@@ -0,0 +1,272 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* SM-T510 diagnostic for an already running S2MM005 firmware. */
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
++#include <linux/i2c.h>
++#include <linux/interrupt.h>
++#include <linux/ktime.h>
++#include <linux/mfd/syscon.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/property.h>
++#include <linux/regmap.h>
++#include <linux/unaligned.h>
++
++#include "smt510-cpu-pmu.h"
++
++#define S2MM005_WAKE 0x0008
++#define S2MM005_FUNC 0x0020
++#define S2MM005_IRQ_STATUS 0x0030
++#define S2MM005_LP 0x0060
++#define S2MM005_MAX_HELD_LOW 4
++
++struct s2mm005_observer {
++	struct gpio_desc *event_gpio;
++	struct regmap *pmu;
++	struct mutex lock;
++	unsigned int held_low;
++	bool falling_edge;
++};
++
++static int s2mm005_read(struct i2c_client *client, u16 reg, u8 *data, u16 len)
++{
++	u8 address[] = { reg >> 8, reg & 0xff };
++	struct i2c_msg messages[] = {
++		{ .addr = client->addr, .len = sizeof(address), .buf = address },
++		{ .addr = client->addr, .flags = I2C_M_RD, .len = len, .buf = data },
++	};
++	int ret, attempt;
++
++	/* Resident firmware can NAK the first read while waking. */
++	for (attempt = 0; attempt < 5; attempt++) {
++		ret = i2c_transfer(client->adapter, messages, ARRAY_SIZE(messages));
++		if (ret == ARRAY_SIZE(messages))
++			return 0;
++		if (attempt < 4)
++			usleep_range(1000, 2000);
++	}
++	return ret < 0 ? ret : -EIO;
++}
++
++static int s2mm005_read_word(struct i2c_client *client, u16 reg, u32 *word)
++{
++	u8 data[4];
++	int ret = s2mm005_read(client, reg, data, sizeof(data));
++
++	if (!ret)
++		*word = get_unaligned_le32(data);
++	return ret;
++}
++
++/* The only mailbox command in this diagnostic clears the event latch. */
++static int s2mm005_ack_event(struct i2c_client *client, const char *phase)
++{
++	struct s2mm005_observer *observer = i2c_get_clientdata(client);
++	const u8 acknowledge[] = { 0x00, 0x10, 0x01 };
++	u8 status[48], wake;
++	u32 func = 0, lp = 0;
++	s64 start = ktime_to_ms(ktime_get_boottime());
++	int before, after, func_err, lp_err, ret, i;
++
++	mutex_lock(&observer->lock);
++	before = gpiod_get_value_cansleep(observer->event_gpio);
++	func_err = s2mm005_read_word(client, S2MM005_FUNC, &func);
++	lp_err = s2mm005_read_word(client, S2MM005_LP, &lp);
++	ret = s2mm005_read(client, S2MM005_IRQ_STATUS, status, sizeof(status));
++	if (ret)
++		goto out;
++	dev_info(&client->dev, "typec %s start_ms=%lld func=%08x(%d) lp=%08x(%d) irq_status=%*phN\n",
++		 phase, start, func, func_err, lp, lp_err, (int)sizeof(status), status);
++
++	/* Follow the reference driver wake sequence before the mailbox write. */
++	for (i = 0; i < 5; i++) {
++		ret = s2mm005_read(client, S2MM005_WAKE, &wake, sizeof(wake));
++		if (ret)
++			goto out;
++	}
++	udelay(10);
++	ret = i2c_master_send(client, acknowledge, sizeof(acknowledge));
++	if (ret == sizeof(acknowledge))
++		ret = 0;
++	else if (ret >= 0)
++		ret = -EIO;
++out:
++	after = gpiod_get_value_cansleep(observer->event_gpio);
++	mutex_unlock(&observer->lock);
++	dev_info(&client->dev, "typec %s ack_ms=%lld event_before=%d event_after=%d ack_error=%d\n",
++		 phase, ktime_to_ms(ktime_get_boottime()), before, after, ret);
++	return ret ? ret : after;
++}
++
++static irqreturn_t s2mm005_event_thread(int irq, void *data)
++{
++	struct i2c_client *client = data;
++	struct s2mm005_observer *observer = i2c_get_clientdata(client);
++	int ret = s2mm005_ack_event(client, "irq");
++
++	if (!ret)
++		observer->held_low = 0;
++	if (ret < 0 || (ret > 0 && ++observer->held_low >= S2MM005_MAX_HELD_LOW)) {
++		disable_irq_nosync(irq);
++		dev_err(&client->dev, "typec IRQ disabled after failed clear or held-low line (%d)\n",
++			ret);
++	}
++	return IRQ_HANDLED;
++}
++
++static ssize_t typec_state_show(struct device *dev,
++			       struct device_attribute *attr, char *buf)
++{
++	struct i2c_client *client = to_i2c_client(dev);
++	struct s2mm005_observer *observer = i2c_get_clientdata(client);
++	u32 func, lp;
++	int event, func_ret, lp_ret;
++
++	mutex_lock(&observer->lock);
++	event = gpiod_get_value_cansleep(observer->event_gpio);
++	func_ret = s2mm005_read_word(client, S2MM005_FUNC, &func);
++	lp_ret = s2mm005_read_word(client, S2MM005_LP, &lp);
++	mutex_unlock(&observer->lock);
++	if (func_ret || lp_ret)
++		return sysfs_emit(buf, "typec register_error=%d/%d event_asserted=%d\n",
++				  func_ret, lp_ret, event);
++	return sysfs_emit(buf,
++			  "typec func=%#010x lp=%#010x pd_state=%u attached_bit=%u source_bit=%u dfp_bit=%u event_asserted=%d\n",
++			  func, lp, func & 0xff, !!(func & BIT(24)),
++			  !!(func & BIT(25)), !!(func & BIT(26)), event);
++}
++static DEVICE_ATTR_RO(typec_state);
++
++static ssize_t typec_ack_check_store(struct device *dev,
++				    struct device_attribute *attr,
++				    const char *buf, size_t count)
++{
++	struct i2c_client *client = to_i2c_client(dev);
++	struct s2mm005_observer *observer = i2c_get_clientdata(client);
++	u8 status[48] = {};
++	int immediate, after_1ms, after_5ms, after_20ms, status_err;
++	u32 func = 0;
++	int func_err;
++
++	if (!observer->falling_edge)
++		return -EOPNOTSUPP;
++	if (!sysfs_streq(buf, "ack"))
++		return -EINVAL;
++	immediate = s2mm005_ack_event(client, "comparison");
++	if (immediate < 0)
++		return immediate;
++
++	usleep_range(1000, 1500);
++	after_1ms = gpiod_get_value_cansleep(observer->event_gpio);
++	usleep_range(4000, 4500);
++	after_5ms = gpiod_get_value_cansleep(observer->event_gpio);
++	usleep_range(15000, 16000);
++	after_20ms = gpiod_get_value_cansleep(observer->event_gpio);
++	mutex_lock(&observer->lock);
++	func_err = s2mm005_read_word(client, S2MM005_FUNC, &func);
++	status_err = s2mm005_read(client, S2MM005_IRQ_STATUS, status, sizeof(status));
++	mutex_unlock(&observer->lock);
++	dev_info(dev,
++		 "typec ack_check pin_immediate=%d pin_after_1ms=%d pin_after_5ms=%d pin_after_20ms=%d func=%08x(%d) irq_status=%*phN(%d)\n",
++		 immediate, after_1ms, after_5ms, after_20ms, func, func_err,
++		 (int)sizeof(status), status, status_err);
++	return count;
++}
++static DEVICE_ATTR_WO(typec_ack_check);
++
++static ssize_t cpu_pmu_show(struct device *dev, struct device_attribute *attr,
++			   char *buf)
++{
++	struct s2mm005_observer *observer = i2c_get_clientdata(to_i2c_client(dev));
++	ssize_t length = 0;
++	unsigned int i;
++
++	if (IS_ERR_OR_NULL(observer->pmu))
++		return sysfs_emit(buf, "PMU unavailable (%ld)\n",
++				  observer->pmu ? PTR_ERR(observer->pmu) : -ENODEV);
++	for (i = 0; i < ARRAY_SIZE(smt510_pmu_cores); i++) {
++		unsigned int config = 0, status = 0;
++		unsigned int offset = smt510_pmu_cores[i].offset;
++		int config_err, status_err;
++
++		config_err = regmap_read(observer->pmu, offset, &config);
++		status_err = regmap_read(observer->pmu, offset + 4, &status);
++		length += sysfs_emit_at(buf, length,
++				       "affinity=%03x offset=%04x config=%08x(%d) status=%08x(%d)\n",
++				       smt510_pmu_cores[i].affinity, offset, config,
++				       config_err, status, status_err);
++	}
++	return length;
++}
++static DEVICE_ATTR_RO(cpu_pmu);
++
++static struct attribute *s2mm005_observe_attrs[] = {
++	&dev_attr_typec_state.attr,
++	&dev_attr_typec_ack_check.attr,
++	&dev_attr_cpu_pmu.attr,
++	NULL,
++};
++ATTRIBUTE_GROUPS(s2mm005_observe);
++
++static int s2mm005_observe_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	struct s2mm005_observer *observer;
++	unsigned long trigger;
++	int irq, ret;
++
++	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C))
++		return -EOPNOTSUPP;
++	observer = devm_kzalloc(dev, sizeof(*observer), GFP_KERNEL);
++	if (!observer)
++		return -ENOMEM;
++	mutex_init(&observer->lock);
++	observer->event_gpio = devm_gpiod_get(dev, "event", GPIOD_IN);
++	if (IS_ERR(observer->event_gpio))
++		return dev_err_probe(dev, PTR_ERR(observer->event_gpio), "cannot read Type-C event GPIO\n");
++	i2c_set_clientdata(client, observer);
++	if (!device_property_read_bool(dev, "samsung,irq-ack-diagnostic"))
++		return 0;
++	observer->falling_edge = device_property_read_bool(dev, "samsung,falling-edge-diagnostic");
++	trigger = observer->falling_edge ? IRQF_TRIGGER_FALLING : IRQF_TRIGGER_LOW;
++
++	observer->pmu = syscon_regmap_lookup_by_phandle(dev->of_node, "samsung,diagnostic-pmu");
++	irq = gpiod_to_irq(observer->event_gpio);
++	if (irq < 0) {
++		dev_err(dev, "Type-C event IRQ unavailable (%d)\n", irq);
++		return 0;
++	}
++	ret = devm_request_threaded_irq(dev, irq, NULL, s2mm005_event_thread,
++				       trigger | IRQF_ONESHOT | IRQF_NO_AUTOEN,
++				       "s2mm005-observe", client);
++	if (ret) {
++		dev_err(dev, "Type-C event IRQ request failed (%d)\n", ret);
++		return 0;
++	}
++
++	ret = s2mm005_ack_event(client, "startup");
++	if (ret < 0) {
++		dev_err(dev, "Type-C event IRQ left disabled after startup failure (%d)\n", ret);
++		return 0;
++	}
++	enable_irq(irq);
++	return 0;
++}
++
++static const struct of_device_id s2mm005_observe_of_match[] = {
++	{ .compatible = "samsung,s2mm005-t510-observe" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, s2mm005_observe_of_match);
++
++static struct i2c_driver s2mm005_observe_driver = {
++	.driver = {
++		.name = "s2mm005-t510-observe",
++		.of_match_table = s2mm005_observe_of_match,
++		.dev_groups = s2mm005_observe_groups,
++	},
++	.probe = s2mm005_observe_probe,
++};
++module_i2c_driver(s2mm005_observe_driver);
++
++MODULE_LICENSE("GPL");
+diff --git a/drivers/power/supply/smt510-cpu-pmu.h b/drivers/power/supply/smt510-cpu-pmu.h
+new file mode 100644
+--- /dev/null
++++ b/drivers/power/supply/smt510-cpu-pmu.h
+@@ -0,0 +1,16 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef SMT510_CPU_PMU_H
++#define SMT510_CPU_PMU_H
++
++/* Exynos7885 PMUCAL core configuration offsets, keyed by MPIDR affinity. */
++static const struct {
++	unsigned int affinity;
++	unsigned int offset;
++} smt510_pmu_cores[] = {
++	{ 0x000, 0x2000 }, { 0x001, 0x2080 },
++	{ 0x100, 0x2200 }, { 0x101, 0x2280 },
++	{ 0x102, 0x2300 }, { 0x103, 0x2380 },
++	{ 0x200, 0x2100 }, { 0x201, 0x2180 },
++};
++
++#endif
+diff --git a/drivers/thermal/samsung/exynos_tmu.c b/drivers/thermal/samsung/exynos_tmu.c
+--- a/drivers/thermal/samsung/exynos_tmu.c
++++ b/drivers/thermal/samsung/exynos_tmu.c
+@@ -133,6 +133,7 @@
+ 	SOC_ARCH_EXYNOS5420_TRIMINFO,
+ 	SOC_ARCH_EXYNOS5433,
+ 	SOC_ARCH_EXYNOS7,
++	SOC_ARCH_EXYNOS7885,
+ };
+ 
+ /**
+@@ -199,6 +200,13 @@
+ 	void (*tmu_clear_irqs)(struct exynos_tmu_data *data);
+ };
+ 
++/* Exynos7885 uses the Exynos7 register layout and 9-bit codes. */
++static bool exynos_tmu_is_exynos7(struct exynos_tmu_data *data)
++{
++	return data->soc == SOC_ARCH_EXYNOS7 ||
++	       data->soc == SOC_ARCH_EXYNOS7885;
++}
++
+ /*
+  * TMU treats temperature as a mapped temperature code.
+  * The temperature is converted differently depending on the calibration type.
+@@ -232,8 +240,8 @@
+ static void sanitize_temp_error(struct exynos_tmu_data *data, u32 trim_info)
+ {
+ 	u16 tmu_temp_mask =
+-		(data->soc == SOC_ARCH_EXYNOS7) ? EXYNOS7_TMU_TEMP_MASK
+-						: EXYNOS_TMU_TEMP_MASK;
++		exynos_tmu_is_exynos7(data) ? EXYNOS7_TMU_TEMP_MASK
++					    : EXYNOS_TMU_TEMP_MASK;
+ 
+ 	data->temp_error1 = trim_info & tmu_temp_mask;
+ 	data->temp_error2 = ((trim_info >> EXYNOS_TRIMINFO_85_SHIFT) &
+@@ -355,8 +363,8 @@
+ 	u32 th;
+ 
+ 	tmu_temp_mask =
+-		(data->soc == SOC_ARCH_EXYNOS7) ? EXYNOS7_TMU_TEMP_MASK
+-						: EXYNOS_TMU_TEMP_MASK;
++		exynos_tmu_is_exynos7(data) ? EXYNOS7_TMU_TEMP_MASK
++					    : EXYNOS_TMU_TEMP_MASK;
+ 
+ 	th = readl(data->base + reg_off);
+ 	th &= ~(tmu_temp_mask << bit_off);
+@@ -633,6 +641,22 @@
+ 	writel(con, data->base + EXYNOS_TMU_REG_CONTROL);
+ }
+ 
++static void exynos7885_tmu_control(struct platform_device *pdev, bool on)
++{
++	struct exynos_tmu_data *data = platform_get_drvdata(pdev);
++	unsigned int con;
++
++	/* The sensor select and trimming stay as the bootloader sets them. */
++	con = get_con_reg(data, readl(data->base + EXYNOS_TMU_REG_CONTROL));
++
++	if (on)
++		con |= BIT(EXYNOS_TMU_CORE_EN_SHIFT);
++	else
++		con &= ~BIT(EXYNOS_TMU_CORE_EN_SHIFT);
++
++	writel(con, data->base + EXYNOS_TMU_REG_CONTROL);
++}
++
+ static int exynos_get_temp(struct thermal_zone_device *tz, int *temp)
+ {
+ 	struct exynos_tmu_data *data = thermal_zone_device_priv(tz);
+@@ -671,7 +695,7 @@
+ 
+ 		val &= ~(EXYNOS_EMUL_TIME_MASK << EXYNOS_EMUL_TIME_SHIFT);
+ 		val |= (EXYNOS_EMUL_TIME << EXYNOS_EMUL_TIME_SHIFT);
+-		if (data->soc == SOC_ARCH_EXYNOS7) {
++		if (exynos_tmu_is_exynos7(data)) {
+ 			val &= ~(EXYNOS7_EMUL_DATA_MASK <<
+ 				EXYNOS7_EMUL_DATA_SHIFT);
+ 			val |= (temp_to_code(data, temp) <<
+@@ -701,7 +725,7 @@
+ 		emul_con = EXYNOS5260_EMUL_CON;
+ 	else if (data->soc == SOC_ARCH_EXYNOS5433)
+ 		emul_con = EXYNOS5433_TMU_EMUL_CON;
+-	else if (data->soc == SOC_ARCH_EXYNOS7)
++	else if (exynos_tmu_is_exynos7(data))
+ 		emul_con = EXYNOS7_TMU_REG_EMUL_CON;
+ 	else
+ 		emul_con = EXYNOS_EMUL_CON;
+@@ -782,7 +806,7 @@
+ 	if (data->soc == SOC_ARCH_EXYNOS5260) {
+ 		tmu_intstat = EXYNOS5260_TMU_REG_INTSTAT;
+ 		tmu_intclear = EXYNOS5260_TMU_REG_INTCLEAR;
+-	} else if (data->soc == SOC_ARCH_EXYNOS7) {
++	} else if (exynos_tmu_is_exynos7(data)) {
+ 		tmu_intstat = EXYNOS7_TMU_REG_INTPEND;
+ 		tmu_intclear = EXYNOS7_TMU_REG_INTPEND;
+ 	} else if (data->soc == SOC_ARCH_EXYNOS5433) {
+@@ -833,6 +857,9 @@
+ 	}, {
+ 		.compatible = "samsung,exynos7-tmu",
+ 		.data = (const void *)SOC_ARCH_EXYNOS7,
++	}, {
++		.compatible = "samsung,exynos7885-tmu",
++		.data = (const void *)SOC_ARCH_EXYNOS7885,
+ 	},
+ 	{ },
+ };
+@@ -945,6 +972,24 @@
+ 		data->min_efuse_value = 15;
+ 		data->max_efuse_value = 100;
+ 		break;
++	case SOC_ARCH_EXYNOS7885:
++		data->tmu_set_low_temp = exynos7_tmu_set_low_temp;
++		data->tmu_set_high_temp = exynos7_tmu_set_high_temp;
++		data->tmu_disable_low = exynos7_tmu_disable_low;
++		data->tmu_disable_high = exynos7_tmu_disable_high;
++		data->tmu_set_crit_temp = exynos7_tmu_set_crit_temp;
++		data->tmu_initialize = exynos7_tmu_initialize;
++		data->tmu_control = exynos7885_tmu_control;
++		data->tmu_read = exynos7_tmu_read;
++		data->tmu_set_emulation = exynos4412_tmu_set_emulation;
++		data->tmu_clear_irqs = exynos4210_tmu_clear_irqs;
++		data->gain = 8;
++		data->reference_voltage = 16;
++		/* 9-bit codes at 25 C; the fused ones are around 310 */
++		data->efuse_value = 314;
++		data->min_efuse_value = 256;
++		data->max_efuse_value = 511;
++		break;
+ 	default:
+ 		dev_err(&pdev->dev, "Platform not supported\n");
+ 		return -EINVAL;
+@@ -1074,6 +1119,15 @@
+ 			}
+ 		}
+ 		break;
++	case SOC_ARCH_EXYNOS7885:
++		/* The bus clock is the only TMU clock: keep it running. */
++		data->sclk = data->clk;
++		ret = clk_prepare_enable(data->sclk);
++		if (ret) {
++			dev_err(dev, "Failed to enable clock\n");
++			goto err_clk;
++		}
++		break;
+ 	default:
+ 		break;
+ 	}
+diff --git a/drivers/usb/dwc3/dwc3-exynos.c b/drivers/usb/dwc3/dwc3-exynos.c
+--- a/drivers/usb/dwc3/dwc3-exynos.c
++++ b/drivers/usb/dwc3/dwc3-exynos.c
+@@ -210,6 +210,9 @@
+ 		.compatible = "samsung,exynos7870-dwusb3",
+ 		.data = &exynos7870_drvdata,
+ 	}, {
++		.compatible = "samsung,exynos7885-dwusb3",
++		.data = &exynos850_drvdata,
++	}, {
+ 		.compatible = "samsung,exynos850-dwusb3",
+ 		.data = &exynos850_drvdata,
+ 	}, {
+diff --git a/include/dt-bindings/clock/exynos7885.h b/include/dt-bindings/clock/exynos7885.h
+--- a/include/dt-bindings/clock/exynos7885.h
++++ b/include/dt-bindings/clock/exynos7885.h
+@@ -87,6 +87,8 @@
+ #define CLK_GOUT_TREX_P_CORE_CCLK_P_CORE	12
+ #define CLK_GOUT_TREX_P_CORE_PCLK		13
+ #define CLK_GOUT_TREX_P_CORE_PCLK_P_CORE	14
++#define CLK_GOUT_ADC_S0				15
++#define CLK_GOUT_ADC_S1				16
+ 
+ /* CMU_PERI */
+ #define CLK_MOUT_PERI_BUS_USER		1
+@@ -132,6 +134,7 @@
+ #define CLK_GOUT_SYSREG_PERI_PCLK	41
+ #define CLK_GOUT_WDT0_PCLK		42
+ #define CLK_GOUT_WDT1_PCLK		43
++#define CLK_GOUT_TMU_PCLK		44
+ 
+ /* CMU_FSYS */
+ #define CLK_MOUT_FSYS_BUS_USER			1
+diff --git a/include/linux/soc/samsung/exynos-regs-pmu.h b/include/linux/soc/samsung/exynos-regs-pmu.h
+--- a/include/linux/soc/samsung/exynos-regs-pmu.h
++++ b/include/linux/soc/samsung/exynos-regs-pmu.h
+@@ -55,6 +55,8 @@
+ #define EXYNOS4_MIPI_PHY_SRESETN		(1 << 1)
+ #define EXYNOS4_MIPI_PHY_MRESETN		(1 << 2)
+ #define EXYNOS4_MIPI_PHY_RESET_MASK		(3 << 1)
++#define EXYNOS7885_PHY_CTRL_USB20			(0x674)
++
+ /* USB PHY enable bit, valid for Exynos7870 */
+ #define EXYNOS7870_USB2PHY_ENABLE		(1 << 1)
+ 

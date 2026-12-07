@@ -1,0 +1,47 @@
+#!/bin/sh
+set -eu
+
+root=/android-root
+system=/dev/mmcblk0p25
+vendor=/dev/mmcblk0p26
+
+case "$(uname -r)" in
+    6.18.66-t510-thermistor|6.18.66-t510-android-init-selinux|6.18.66-t510-android-init-dm|6.18.66-t510-android-policy-console|6.18.66-t510-android-services) ;;
+    *) echo 'Unexpected kernel for the Android root check' >&2; exit 1 ;;
+esac
+
+check_partition() {
+    dev=$1
+    partname=$2
+    test -b "$dev"
+    test "$(blockdev --getro "$dev")" = 1
+    grep -Fxi "PARTNAME=$partname" "/sys/class/block/${dev##*/}/uevent"
+}
+check_partition "$system" SYSTEM
+check_partition "$vendor" VENDOR
+
+mkdir -p "$root"
+mount -t ext4 -o ro,noload "$system" "$root"
+trap 'umount "$root"' EXIT
+test -d "$root/vendor"
+test ! -L "$root/vendor"
+mount -t ext4 -o ro,noload "$vendor" "$root/vendor"
+trap 'umount "$root/vendor"; umount "$root"' EXIT
+
+grep -E '/android-root( |/vendor )' /proc/mounts
+for path in init system/bin/gta3xlwifi_first_stage_init system/bin/init system/bin/bootstrap/linker64 system/etc/init/hw/init.rc vendor/etc/fstab.exynos7904; do
+    if [ -e "$root/$path" ] || [ -L "$root/$path" ]; then
+        ls -ld "$root/$path"
+    else
+        printf 'absent %s\n' "$path"
+    fi
+done
+test "$(readlink "$root/init")" = /system/bin/gta3xlwifi_first_stage_init
+test -x "$root/system/bin/gta3xlwifi_first_stage_init"
+test -r "$root/system/bin/init"
+test -x "$root/system/bin/bootstrap/linker64"
+test -r "$root/vendor/etc/fstab.exynos7904"
+sha256sum "$root/system/bin/gta3xlwifi_first_stage_init"
+printf 'system/bin/init ELF header: '
+od -An -v -t x1 -N 20 "$root/system/bin/init"
+echo 'Read-only Android root check complete'

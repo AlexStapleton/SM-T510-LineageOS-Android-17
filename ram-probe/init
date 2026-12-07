@@ -1,0 +1,44 @@
+#!/bin/busybox sh
+# PID 1 for the SM-T510 RAM-only bring-up image. BusyBox must be static.
+export PATH=/bin
+
+/bin/busybox mount -t devtmpfs -o nosuid devtmpfs /dev
+exec </dev/null >/dev/console 2>&1
+
+/bin/busybox --install -s /bin
+
+stop_probe() {
+    echo "SM-T510 RAM probe stopped: $1"
+    while :; do sleep 60; done
+}
+
+mount -t proc -o nosuid,nodev,noexec proc /proc || stop_probe 'proc mount failed'
+mount -t sysfs -o nosuid,nodev,noexec sysfs /sys || stop_probe 'sysfs mount failed'
+echo 'SM-T510 RAM probe started'
+
+# Keep the eMMC read-only even for manual checks from the USB console.
+attempts=0
+while [ ! -b /dev/mmcblk0 ] && [ "$attempts" -lt 15 ]; do
+    sleep 1
+    attempts=$((attempts + 1))
+done
+if [ -b /dev/mmcblk0 ]; then
+    for device in /dev/mmcblk0 /dev/mmcblk0p* /dev/mmcblk0boot*; do
+        [ -b "$device" ] || continue
+        blockdev --setro "$device" || stop_probe "could not mark $device read-only"
+    done
+fi
+
+if [ -x /bin/charger-snapshot ]; then
+    /bin/charger-snapshot >/charger-startup.log 2>&1
+fi
+
+# Keep PID 1 alive during USB disconnects. The candidate kernel provides g_serial.
+while :; do
+    if [ -c /dev/ttyGS0 ]; then
+        # Keep the inherited gadget descriptors. Autodetecting a controlling
+        # terminal here can redirect the shell to the framebuffer console.
+        setsid sh -i </dev/ttyGS0 >/dev/ttyGS0 2>&1
+    fi
+    sleep 1
+done

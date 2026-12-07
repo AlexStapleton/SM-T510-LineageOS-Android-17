@@ -1,0 +1,7 @@
+/build/
+/inputs/
+/runs/
+__pycache__/
+*.img
+*.dtb
+*.log
