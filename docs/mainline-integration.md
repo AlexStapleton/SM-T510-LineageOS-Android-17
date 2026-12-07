@@ -1,0 +1,20 @@
+# Mainline LineageOS integration for the SM-T510
+
+## What the SM-T580 port shows
+
+The SM-T580 (`gtaxlwifi`, Exynos 7870) product includes LineageOS `device/mainline/common` in its BoardConfig and product makefile. It selects the Exynos 7870 board defconfig, merges Android kernel config fragments and device fixups, and builds the boot image with a board-specific loader. Its product selects mainline DRM and minigbm graphics, libcamera, a thin audio HAL, and LineageOS power management. This is a useful model for how to build and validate the Android-facing parts together. [T580 board config](https://github.com/alessandro-fontana/android_device_samsung_gtaxlwifi/blob/4fe15128780430bb45acaef4f9896e1fcb778b3d/BoardConfig.mk) · [T580 kernel fragments](https://github.com/alessandro-fontana/android_device_samsung_gtaxlwifi/blob/4fe15128780430bb45acaef4f9896e1fcb778b3d/kernels/exynos7870/board.mk) · [T580 Android product](https://github.com/alessandro-fontana/android_device_samsung_gtaxlwifi/blob/4fe15128780430bb45acaef4f9896e1fcb778b3d/device.mk)
+
+The first SM-T510 variant should use our verified Exynos 7904 kernel, loader and existing non-A/B partitions, while retaining Trustonic and the board-specific vendor interfaces that have passed testing. The T580 fstab uses a `super` layout, its own `/metadata` partition and standard v2 file encryption. The installed T510 vendor fstab uses Samsung's `fileencryption=ice` and different partition paths. Keep persistent userdata out of the first 6.18 product test and qualify encryption on disposable storage separately. [T580 fstab](https://github.com/alessandro-fontana/android_device_samsung_gtaxlwifi/blob/4fe15128780430bb45acaef4f9896e1fcb778b3d/configs/fstab/fstab.gtaxlwifi) · [T510 findings](findings.md)
+
+## First change to the T510 Android product
+
+Start from the pinned SM-T510 LineageOS 24 baseline, build a separate 6.18 product and select the standard Android networking stack as a coordinated change. The T510 port composes legacy changes across `system/netd`, `external/iptables`, Connectivity, DNS Resolver, and framework code. Audit those changes together with the selected init rule, product flags, properties and SELinux policy. Begin by restoring the standard loader, `netd`, per-UID policy and accounting path in the 6.18 product. Keep the legacy networking composition available for the 4.4 product. The stock Android `netd1shot` service can still be part of standard startup. Identify which implementation and checks the product selects. [Pinned T510 networking composition](https://github.com/oddhap/android_build_samsung_gta3xlwifi/blob/e776759/lineage-24.0/tools/compose-network-source24.py) · [Android eBPF traffic monitoring](https://source.android.com/docs/core/data/ebpf-traffic-monitor)
+
+The [candidate config fragment](../configs/android17-network-preflight.config) passed an ARM64 `olddefconfig` check against the Linux 6.18.66 diagnostic source and the last tablet-tested configuration. BPF, its syscall and JIT, and cgroup BPF were already enabled. Seven additional settings resolved as built-ins, covering UDP diagnostics, the Xtables BPF match, traffic-control BPF classifier and action support, advanced IPv4 routing, and multiple routing tables for IPv4 and IPv6. This is a config preflight. The kernel and ROM combination still needs its runtime tests.
+
+## First combined runtime test
+
+1. Boot the 6.18 Android product with enforcing SELinux, Trustonic, and temporary storage. Capture the boot trace continuously.
+2. Verify the BPF filesystem and cgroup mounts. Confirm the real loader creates and pins Android's maps and attaches its programs. Trace loader and `netd` startup separately.
+3. Verify per-UID firewall behavior and per-app accounting with IPv4 and IPv6. Capture Zygote, System Server and `sys.boot_completed=1`.
+4. Keep a distinct follow-up for native UI, board HALs and persistent storage. Use LineageOS's mainline-common interfaces where the SM-T510 driver and userspace combination has been verified. [LineageOS mainline-common device tree](https://github.com/LineageOS/android_device_mainline_common/tree/f1a2d4936a3680f76b4430c1701c563975e58990)

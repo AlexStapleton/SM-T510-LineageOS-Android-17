@@ -2,6 +2,8 @@
 
 ## Pair LineageOS with the 6.18 kernel
 
+See the [mainline integration comparison](mainline-integration.md) for the source pins, the tested networking config fragment, and the first combined runtime test.
+
 - [ ] Create a separate `gta3xlwifi` device build profile for the 6.18 kernel and keep the original 4.4 release as the comparison baseline.
 - [ ] Compare the 6.18 kernel with Android 17's standard networking requirements. Confirm the BPF loader and the netfilter, cgroup, routing and per-UID accounting interfaces before selecting the standard Android networking path. Keep the old ROM's fail-closed check in place while diagnosing it.
 - [ ] Capture the first failing legacy `netd1shot` check and the IPv4 and IPv6 restore status. Test the diagnostic's read-only `/cache` effect on `/cache/gta3xlwifi_metadata` in the same boot.
