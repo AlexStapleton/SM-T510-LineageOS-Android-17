@@ -39,6 +39,13 @@ static int blanked;
 #include <linux/sync_file.h>
 static uint32_t plane, fb_prop, fence_prop;
 static int pending = -1;
+#ifdef SMT510_PRIVATE_FENCE
+// Keep the commit fence for scratch-buffer ownership only. SurfaceFlinger gets
+// no present fence and the adapter keeps PresentFenceIsNotReliable, so the
+// simpledrm completion time drives neither backpressure nor vsync prediction.
+static const int private_fence = 1;
+#else
+static const int private_fence = 0;
 static _Thread_local int present_fd = -1;
 
 // postBuffer and presentDisplay run on the same HWC binder thread.
@@ -48,6 +55,7 @@ int t510_take_fence(void)
     present_fd = -1;
     return fd;
 }
+#endif
 
 static uint32_t property_id(uint32_t id, uint32_t type, const char *name)
 {
@@ -76,7 +84,8 @@ static int init_atomic(void)
         return -1;
     fb_prop = property_id(plane, DRM_MODE_OBJECT_PLANE, "FB_ID");
     fence_prop = property_id(panel.crtc_id, DRM_MODE_OBJECT_CRTC, "OUT_FENCE_PTR");
-    REPORT("atomic plane=%u fb_prop=%u fence_prop=%u", plane, fb_prop, fence_prop);
+    REPORT("atomic plane=%u fb_prop=%u fence_prop=%u private_fence=%d",
+           plane, fb_prop, fence_prop, private_fence);
     if (!fb_prop || !fence_prop)
         return -1;
     // Establish mode and geometry once. First client frame targets buffer zero.
@@ -124,11 +133,13 @@ static int flip(uint32_t fb)
         return -EIO;
     }
     pending = fd;
+#ifndef SMT510_PRIVATE_FENCE
     present_fd = fcntl(fd, F_DUPFD_CLOEXEC, 0);
     if (present_fd < 0) {
         REPORT("fence dup failed errno=%d", errno);
         return -EIO;
     }
+#endif
     return 0;
 }
 #endif

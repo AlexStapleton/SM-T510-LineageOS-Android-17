@@ -20,6 +20,14 @@ The script verifies the 51 Trustonic files against the pinned Git blob IDs, appl
 
 Before running the image on hardware, read [Recovery](recovery.md). The Windows serial collector uses `-AndroidServices -TrustonicProbe` for this build. It probes the real Trustonic firmware only after the USB console appears. Keep persistent userdata blocked until the storage-validation milestones are met.
 
+## Compile-check the desktop kernel patches
+
+`scripts/check-desktop-kernel.sh` extracts a separate 6.18.66 tree under `build/desktop-kernel-check`. It applies the board patch and the eleven `linux-6.18-*` patches, then builds `Image` and the thermistor device tree with the base and networking preflight configs. It fails on any compiler warning or error. The script does not stage Trustonic or Mali kbase and does not package Boot. Its output is a compile check only and is not for the tablet.
+
+The patch order in the script applies cleanly. `linux-6.18-t510-pack-telemetry.patch` and `linux-6.18-cache-trace.patch` only apply after earlier patches in the list. The order used for the tested desktop kernels was not recorded in this repository. Check it against the local `kbase-guarded-desktop-kernel` and `kbase-guarded-display-cache-kernel` runs before treating the script as the release recipe.
+
+On 16 December the check passed on Ubuntu 24.04 with GCC 13.3.0 and produced no warnings. The 29,223,424-byte `Image` is not comparable with tested Boot images, because it omits Trustonic and Mali and uses a different config set.
+
 ## Prepare the LineageOS 24.0 source build
 
 Use a separate Linux checkout for LineageOS. The local manifest pins the published Android 17 device tree and vendor source. The vendor filesystem comes from the exact November 28 OTA through the extractor below. The extractor checks the OTA hash, the full block stream, the physical partition size, and the ext4 signature before saving the image. Keep the proprietary image local.
