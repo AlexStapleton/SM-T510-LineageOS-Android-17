@@ -9,8 +9,8 @@ work=${1:-$project/build/desktop-kernel-check}
 cd "$project"
 grep ' inputs/linux-6.18.66.tar.xz$' configs/public-inputs.sha256 | sha256sum -c -
 
-# An order in which every patch applies with git apply. pack-telemetry and
-# cache-trace only apply after earlier patches in this list.
+# Any order that applies gives the same tree (checked 16 December). pack-telemetry
+# needs desktop first and cache-trace needs ion-dma-heap first.
 series=(
     linux-6.18-desktop.patch
     linux-6.18-guarded-rpmb-dw-host-trace.patch
