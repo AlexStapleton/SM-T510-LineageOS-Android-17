@@ -34,6 +34,9 @@ static unsigned int failures;
 static pthread_mutex_t mode_lock = PTHREAD_MUTEX_INITIALIZER;
 static int blanked;
 
+#if defined(SMT510_ZERO_COPY) && !defined(SMT510_ATOMIC)
+#error "SMT510_ZERO_COPY requires SMT510_ATOMIC"
+#endif
 #ifdef SMT510_ATOMIC
 #include <sync/sync.h>
 #include <linux/sync_file.h>
@@ -84,8 +87,13 @@ static int init_atomic(void)
         return -1;
     fb_prop = property_id(plane, DRM_MODE_OBJECT_PLANE, "FB_ID");
     fence_prop = property_id(panel.crtc_id, DRM_MODE_OBJECT_CRTC, "OUT_FENCE_PTR");
-    REPORT("atomic plane=%u fb_prop=%u fence_prop=%u private_fence=%d",
-           plane, fb_prop, fence_prop, private_fence);
+#ifdef SMT510_ZERO_COPY
+    const int zero_copy = 1;
+#else
+    const int zero_copy = 0;
+#endif
+    REPORT("atomic plane=%u fb_prop=%u fence_prop=%u private_fence=%d zero_copy=%d",
+           plane, fb_prop, fence_prop, private_fence, zero_copy);
     if (!fb_prop || !fence_prop)
         return -1;
     // Establish mode and geometry once. First client frame targets buffer zero.
@@ -111,19 +119,19 @@ static int retire_flip(void)
     return 0;
 }
 
-static int flip(uint32_t fb)
+static int flip(uint32_t fb, int nonblock)
 {
     int fd = -1;
     uint32_t objects[] = {plane, panel.crtc_id}, counts[] = {1, 1};
     uint32_t props[] = {fb_prop, fence_prop};
     uint64_t values[] = {fb, (uintptr_t)&fd};
     struct drm_mode_atomic req = {
-        .flags = DRM_MODE_ATOMIC_NONBLOCK, .count_objs = 2,
+        .flags = nonblock ? DRM_MODE_ATOMIC_NONBLOCK : 0, .count_objs = 2,
         .objs_ptr = (uintptr_t)objects, .count_props_ptr = (uintptr_t)counts,
         .props_ptr = (uintptr_t)props, .prop_values_ptr = (uintptr_t)values,
     };
     int rc = ioctl(card, DRM_IOCTL_MODE_ATOMIC, &req);
-    if (rc && errno == EBUSY) {
+    if (rc && errno == EBUSY && nonblock) {
         req.flags = 0;
         rc = ioctl(card, DRM_IOCTL_MODE_ATOMIC, &req);
     }
@@ -142,6 +150,69 @@ static int flip(uint32_t fb)
 #endif
     return 0;
 }
+
+#ifdef SMT510_ZERO_COPY
+// Import the client target and let simpledrm's single copy to scanout swap red
+// and blue (linux-6.18-t510-simpledrm-xbgr.patch). The commit is blocking: the
+// adapter returns no release fence, so the kernel must finish reading the
+// buffer before post returns it to SurfaceFlinger.
+#define IMPORT_SLOTS 4
+static struct { uint32_t handle, fb; uint64_t used; } imports[IMPORT_SLOTS];
+static uint32_t shown_fb;
+static uint64_t import_clock;
+
+static void drop_import(unsigned i)
+{
+    struct drm_gem_close close_req = { .handle = imports[i].handle };
+    if (imports[i].fb)
+        ioctl(card, DRM_IOCTL_MODE_RMFB, &imports[i].fb);
+    if (imports[i].handle)
+        ioctl(card, DRM_IOCTL_GEM_CLOSE, &close_req);
+    memset(&imports[i], 0, sizeof(imports[i]));
+}
+
+static uint32_t import_target(buffer_handle_t handle, int stride)
+{
+    if (handle->numFds < 1 || handle->data[0] < 0)
+        return 0;
+    struct drm_prime_handle prime = { .fd = handle->data[0] };
+    if (ioctl(card, DRM_IOCTL_PRIME_FD_TO_HANDLE, &prime)) {
+        if (failures++ < 4)
+            REPORT("prime import failed errno=%d", errno);
+        return 0;
+    }
+    unsigned victim = IMPORT_SLOTS;
+    for (unsigned i = 0; i < IMPORT_SLOTS; ++i) {
+        if (imports[i].handle == prime.handle) {
+            imports[i].used = ++import_clock;
+            return imports[i].fb;
+        }
+        // Never remove the framebuffer on screen: RMFB would disable the plane.
+        if (imports[i].fb == shown_fb && shown_fb)
+            continue;
+        if (victim == IMPORT_SLOTS || imports[i].used < imports[victim].used)
+            victim = i;
+    }
+    struct drm_mode_fb_cmd2 cmd = {
+        .width = WIDTH, .height = HEIGHT, .pixel_format = DRM_FORMAT_XBGR8888,
+        .handles = { prime.handle }, .pitches = { (uint32_t)stride * 4 },
+    };
+    if (ioctl(card, DRM_IOCTL_MODE_ADDFB2, &cmd)) {
+        if (failures++ < 4)
+            REPORT("XBGR8888 framebuffer failed errno=%d stride=%d", errno, stride);
+        struct drm_gem_close close_req = { .handle = prime.handle };
+        ioctl(card, DRM_IOCTL_GEM_CLOSE, &close_req);
+        return 0;
+    }
+    drop_import(victim);
+    imports[victim].handle = prime.handle;
+    imports[victim].fb = cmd.fb_id;
+    imports[victim].used = ++import_clock;
+    REPORT("imported client target slot=%u handle=%u fb=%u stride=%d",
+           victim, prime.handle, cmd.fb_id, stride);
+    return cmd.fb_id;
+}
+#endif
 #endif
 
 // simpledrm has no panel power API. Keep the last client frame intact and
@@ -166,6 +237,12 @@ int t510_power(int mode)
         rc = ioctl(card, DRM_IOCTL_MODE_SETCRTC, &panel);
         if (!rc)
             blanked = !mode;
+#ifdef SMT510_ZERO_COPY
+        // Dumb buffers hold no client frame here: unblank shows black until
+        // the next post.
+        if (!rc)
+            shown_fb = panel.fb_id;
+#endif
         REPORT("power mode=%d black=%d rc=%d", mode, blanked, rc);
     }
     pthread_mutex_unlock(&mode_lock);
@@ -197,8 +274,10 @@ static void record_frame(uint64_t start, uint64_t locked, uint64_t converted,
         return;
     if (submitted <= 300 || (submitted <= 6000 && !(submitted % 300)))
         REPORT("frame=%u mean_us gap=%llu lock=%llu copy=%llu unlock=%llu commit=%llu max_post=%llu",
-               submitted, gap / (submitted == 30 ? 29 : 30), lock / 30, copy / 30,
-               release / 30, commit / 30, peak);
+               submitted, (unsigned long long)(gap / (submitted == 30 ? 29 : 30)),
+               (unsigned long long)(lock / 30), (unsigned long long)(copy / 30),
+               (unsigned long long)(release / 30), (unsigned long long)(commit / 30),
+               (unsigned long long)peak);
     gap = lock = copy = release = commit = peak = 0;
 }
 
@@ -211,6 +290,12 @@ static int shutdown_display(hw_device_t *device)
     if (pending >= 0)
         close(pending);
     pending = -1;
+#ifdef SMT510_ZERO_COPY
+    if (card >= 0)
+        for (unsigned i = 0; i < IMPORT_SLOTS; ++i)
+            drop_import(i);
+    shown_fb = 0;
+#endif
 #endif
     for (unsigned i = 0; i < 2; ++i) {
         if (outputs[i].pixels && outputs[i].pixels != MAP_FAILED)
@@ -226,20 +311,35 @@ static int shutdown_display(hw_device_t *device)
 static int post_locked(framebuffer_device_t *fb, buffer_handle_t handle)
 {
     (void)fb;
-    struct live_fb *out = &outputs[submitted % 2];
     uint64_t start = now_us();
 #ifdef SMT510_ATOMIC
     // The previous commit must release the older of the two scratch buffers.
     if (retire_flip())
         return -EIO;
 #endif
-    void *source = NULL;
     int stride = 0;
     if (get_stride(handle, &stride) || stride < WIDTH || stride > 2048) {
         if (failures++ < 4)
             REPORT("unsupported gralloc stride=%d", stride);
         return -EINVAL;
     }
+#ifdef SMT510_ZERO_COPY
+    uint32_t imported = import_target(handle, stride);
+    if (!imported)
+        return -EIO;
+    uint64_t looked_up = now_us();
+    if (flip(imported, 0))
+        return -EIO;
+    shown_fb = imported;
+    ++submitted;
+    // lock = import and lookup; commit includes the kernel's copy to scanout.
+    record_frame(start, looked_up, looked_up, looked_up, now_us());
+    if (submitted == 1 || submitted == 30 || submitted == 300 || submitted == 1000)
+        REPORT("presented %u imported client targets at %ux%u", submitted, WIDTH, HEIGHT);
+    return 0;
+#else
+    struct live_fb *out = &outputs[submitted % 2];
+    void *source = NULL;
 #ifdef SMT510_CACHE_TEST
     if (submitted < 6 && handle->numFds > 0) {
         struct stat64 st = {0};
@@ -313,7 +413,7 @@ static int post_locked(framebuffer_device_t *fb, buffer_handle_t handle)
     uint64_t unlocked = now_us();
     panel.fb_id = out->fb.fb_id;
 #ifdef SMT510_ATOMIC
-    if (flip(panel.fb_id))
+    if (flip(panel.fb_id, 1))
         return -EIO;
 #else
     if (ioctl(card, DRM_IOCTL_MODE_SETCRTC, &panel)) {
@@ -326,7 +426,8 @@ static int post_locked(framebuffer_device_t *fb, buffer_handle_t handle)
 #ifdef SMT510_COPY_COMPARE
     if (staged && submitted % 30 == 0) {
         REPORT("staged frame=%u mean_us read=%llu swizzle=%llu write=%llu",
-               submitted, read_us / 30, convert_us / 30, write_us / 30);
+               submitted, (unsigned long long)(read_us / 30),
+               (unsigned long long)(convert_us / 30), (unsigned long long)(write_us / 30));
         read_us = convert_us = write_us = 0;
     }
 #endif
@@ -334,6 +435,7 @@ static int post_locked(framebuffer_device_t *fb, buffer_handle_t handle)
     if (submitted == 1 || submitted == 30 || submitted == 300 || submitted == 1000)
         REPORT("presented %u client targets at %ux%u", submitted, WIDTH, HEIGHT);
     return 0;
+#endif
 }
 
 static int post(framebuffer_device_t *fb, buffer_handle_t handle)

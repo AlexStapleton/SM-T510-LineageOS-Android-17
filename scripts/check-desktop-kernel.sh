@@ -23,6 +23,7 @@ series=(
     linux-6.18-t510-ion-dma-heap.patch
     linux-6.18-t510-pack-telemetry.patch
     linux-6.18-cache-trace.patch
+    linux-6.18-t510-simpledrm-xbgr.patch
 )
 
 rm -rf -- "$work"

@@ -18,14 +18,19 @@ flags=(--target=armv7a-linux-androideabi30 -march=armv8-a -mthumb -fPIC -O2 -nos
        -isystem bionic/libc/kernel/uapi -isystem bionic/libc/kernel/uapi/asm-arm
        -isystem bionic/libc/kernel/android/uapi -isystem "$tool/lib/clang/22/include")
 private_fence=${SMT510_PRIVATE_FENCE:-0}
-if [[ $private_fence == 1 && ${SMT510_ATOMIC:-0} != 1 ]]; then
-    echo 'SMT510_PRIVATE_FENCE=1 requires SMT510_ATOMIC=1' >&2
+zero_copy=${SMT510_ZERO_COPY:-0}
+if [[ ($private_fence == 1 || $zero_copy == 1) && ${SMT510_ATOMIC:-0} != 1 ]]; then
+    echo 'SMT510_PRIVATE_FENCE=1 and SMT510_ZERO_COPY=1 require SMT510_ATOMIC=1' >&2
     exit 1
 fi
 if [[ ${SMT510_ATOMIC:-0} == 1 ]]; then
     flags+=(-DSMT510_ATOMIC)
     if [[ $private_fence == 1 ]]; then
         flags+=(-DSMT510_PRIVATE_FENCE)
+    fi
+    # Needs a kernel with linux-6.18-t510-simpledrm-xbgr.patch.
+    if [[ $zero_copy == 1 ]]; then
+        flags+=(-DSMT510_ZERO_COPY)
     fi
 elif [[ ${SMT510_COPY_COMPARE:-0} == 1 ]]; then
     flags+=(-DSMT510_COPY_COMPARE)

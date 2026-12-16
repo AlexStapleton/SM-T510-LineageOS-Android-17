@@ -22,11 +22,15 @@ Before running the image on hardware, read [Recovery](recovery.md). The Windows 
 
 ## Compile-check the desktop kernel patches
 
-`scripts/check-desktop-kernel.sh` extracts a separate 6.18.66 tree under `build/desktop-kernel-check`. It applies the board patch and the eleven `linux-6.18-*` patches, then builds `Image` and the thermistor device tree with the base and networking preflight configs. It fails on any compiler warning or error. The script does not stage Trustonic or Mali kbase and does not package Boot. Its output is a compile check only and is not for the tablet.
+`scripts/check-desktop-kernel.sh` extracts a separate 6.18.66 tree under `build/desktop-kernel-check`. It applies the board patch and the twelve `linux-6.18-*` patches, then builds `Image` and the thermistor device tree with the base and networking preflight configs. It fails on any compiler warning or error. The script does not stage Trustonic or Mali kbase and does not package Boot. Its output is a compile check only and is not for the tablet.
 
 The patch order in the script applies cleanly. `linux-6.18-t510-pack-telemetry.patch` and `linux-6.18-cache-trace.patch` only apply after earlier patches in the list. The order used for the tested desktop kernels was not recorded in this repository. Check it against the local `kbase-guarded-desktop-kernel` and `kbase-guarded-display-cache-kernel` runs before treating the script as the release recipe.
 
 On 16 December the check passed on Ubuntu 24.04 with GCC 13.3.0 and produced no warnings. The 29,223,424-byte `Image` is not comparable with tested Boot images, because it omits Trustonic and Mali and uses a different config set.
+
+`ram-probe/zero-copy-test/run.sh <arm64 Image> <pass|no-xbgr>` runs the composer post path under QEMU against a T510-shaped simpledrm, then checks every scanout pixel. It needs `qemu-system-aarch64`, `dtc`, `cpio` and the ARM64 cross compiler. The kernel needs PL011 console, initramfs, devtmpfs, `DRM_SIMPLEDRM`, `DMABUF_HEAPS_SYSTEM`, `SYNC_FILE` and `DEVMEM` without `STRICT_DEVMEM`. [Results](first-rom-boot.md#single-copy-presentation-16-december)
+
+When applying patches to a kernel tree inside this checkout, set `GIT_CEILING_DIRECTORIES` as the check script does. Otherwise `git apply` treats the tree as a subdirectory of this repository and silently skips every path, while still exiting 0.
 
 ## Prepare the LineageOS 24.0 source build
 
