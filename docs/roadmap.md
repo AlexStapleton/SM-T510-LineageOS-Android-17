@@ -2,7 +2,7 @@
 
 ## Current priorities
 
-Updated 15 December 2026. Keep the verified VNDK 30 System and Samsung Vendor unchanged for the next display run. Use [the recovery checks](recovery.md) and [guarded boot procedure](first-rom-boot.md) before writing Boot. Stop on a hash mismatch or missing storage guard.
+Updated 15 December 2026. The original LineageOS Boot and System are restored. [Charging and power validation](charging.md) take priority over further extended display runs. The previous VNDK 30 System is no longer installed. Use [the recovery checks](recovery.md) and [guarded boot procedure](first-rom-boot.md) before writing Boot. Stop on a hash mismatch or missing storage guard.
 
 1. **Frame delivery.** [Atomic presentation](first-rom-boot.md#atomic-display-results) delivered signaled fences, but startup slowed to about 30 submissions/s. Compare the same scrolling workload with and without simpledrm fence timestamps in the vsync predictor. Keep the fences for buffer ownership. Capture actual callback times, acquire waits, pending-frame reschedules and completed flips. Repeat the ten-minute stability and screen wake checks.
 2. **Panel power.** Identify the active panel, backlight controller, regulators and display clocks. Compare actual backlight shutdown and wake with the working ROM. If synthetic timing still limits motion, investigate native display controller and panel support with hardware vblank.
