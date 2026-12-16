@@ -1,0 +1,79 @@
+diff --git a/Kbuild b/Kbuild
+--- a/Kbuild
++++ b/Kbuild
+@@ -25,11 +25,14 @@ MALI_RELEASE_NAME ?= "r26p0-01eac0"
+ 
+ # Paths required for build
+ 
+-# make $(src) as absolute path if it isn't already, by prefixing $(srctree)
+-src:=$(if $(patsubst /%,,$(src)),$(srctree)/$(src),$(src))
+-KBASE_PATH = $(src)
++# An external build's source root is independent of the kernel source tree.
++ifeq ($(KBUILD_EXTMOD),)
++KBASE_PATH := $(if $(patsubst /%,,$(src)),$(srctree)/$(src),$(src))
++else
++KBASE_PATH := $(srcroot)
++endif
+ KBASE_PLATFORM_PATH = $(KBASE_PATH)/platform_dummy
+-UMP_PATH = $(src)/../../../base
++UMP_PATH = $(KBASE_PATH)/../../../base
+ 
+ # Set up defaults if not defined by build system
+ MALI_CUSTOMER_RELEASE ?= 1
+@@ -66,7 +69,7 @@ ifeq ($(KBUILD_EXTMOD),)
+ DEFINES +=-DMALI_KBASE_PLATFORM_PATH=../../$(src)/platform/$(CONFIG_MALI_PLATFORM_THIRDPARTY_NAME)
+ else
+ # out-of-tree
+-DEFINES +=-DMALI_KBASE_PLATFORM_PATH=$(src)/platform/$(CONFIG_MALI_PLATFORM_THIRDPARTY_NAME)
++DEFINES +=-DMALI_KBASE_PLATFORM_PATH=$(KBASE_PATH)/platform/$(CONFIG_MALI_PLATFORM_THIRDPARTY_NAME)
+ endif
+ 
+ DEFINES += -I$(srctree)/drivers/staging/android
+@@ -174,19 +177,19 @@ mali_kbase-y := $(SRC:.c=.o)
+ # MALI_SEC_INTEGRATION : rename CONFIG_MALI_PLATFORM_NAME to CONFIG_MALI_PLATFORM_THIRDPARTY_NAME
+ platform_name := $(shell echo $(CONFIG_MALI_PLATFORM_THIRDPARTY_NAME))
+ MALI_PLATFORM_DIR := platform/$(platform_name)
+-ccflags-y += -I$(src)/$(MALI_PLATFORM_DIR)
+-#include $(src)/$(MALI_PLATFORM_DIR)/Kbuild
++ccflags-y += -I$(KBASE_PATH)/$(MALI_PLATFORM_DIR)
++#include $(KBASE_PATH)/$(MALI_PLATFORM_DIR)/Kbuild
+ obj-$(CONFIG_MALI_MIDGARD) += platform/
+ #mali_kbase-y += $(PLATFORM_THIRDPARTY:.c=.o)
+ 
+ ifeq ($(CONFIG_MALI_DEVFREQ),y)
+   ifeq ($(CONFIG_DEVFREQ_THERMAL),y)
+-    include $(src)/ipa/Kbuild
++    include $(KBASE_PATH)/ipa/Kbuild
+   endif
+ endif
+ 
+ ifeq ($(MALI_USE_CSF),1)
+-	include $(src)/csf/Kbuild
++	include $(KBASE_PATH)/csf/Kbuild
+ else
+ # empty
+ endif
+@@ -194,6 +197,6 @@ endif
+ 
+ ifeq ($(CONFIG_MALI_ARBITER_SUPPORT),y)
+-	include $(src)/arbiter/Kbuild
++	include $(KBASE_PATH)/arbiter/Kbuild
+ else
+ # empty
+ endif
+@@ -211,12 +214,12 @@ mali_kbase-$(CONFIG_SYNC_FILE) += \
+ 	mali_kbase_sync_common.o \
+ 	mali_kbase_fence.o
+ 
+-include  $(src)/backend/gpu/Kbuild
++include  $(KBASE_PATH)/backend/gpu/Kbuild
+ mali_kbase-y += $(BACKEND:.c=.o)
+ 
+ 
+-ccflags-y += -I$(src)/backend/gpu
+-subdir-ccflags-y += -I$(src)/backend/gpu
++ccflags-y += -I$(KBASE_PATH)/backend/gpu
++subdir-ccflags-y += -I$(KBASE_PATH)/backend/gpu
+ 
+ # For kutf and mali_kutf_irq_latency_test
+ obj-$(CONFIG_MALI_KUTF) += tests/

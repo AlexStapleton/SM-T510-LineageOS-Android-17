@@ -4,6 +4,7 @@ set -euo pipefail
 project=$1
 run=$2
 diagnostic=${3:-android-services}
+network_config=${4:-}
 source_dir=$project/build/linux-6.18.66
 trustonic=false
 full_apex=false
@@ -43,7 +44,14 @@ if [ "$diagnostic" = android-services-tee ] || $trustonic; then
     trap restore_sources EXIT
     if $full_apex; then
         cp drivers/md/dm-table.c "$temporary/"
-        python3 "$project/ram-probe/add-tee-trace.py" --trace-netd
+        trace_flags=(--trace-netd)
+        if [[ ${SMT510_TRACE_MALI:-0} == 1 ]]; then
+            trace_flags+=(--trace-mali)
+        fi
+        if [[ ${SMT510_TRACE_DISPLAY:-0} == 1 ]]; then
+            trace_flags+=(--trace-display)
+        fi
+        python3 "$project/ram-probe/add-tee-trace.py" "${trace_flags[@]}"
         python3 "$project/ram-probe/limit-apex-dm.py"
     else
         python3 "$project/ram-probe/add-tee-trace.py"
@@ -80,7 +88,17 @@ if [ "$diagnostic" = android-services-netfilter ]; then
         scripts/config --enable "$flag"
     done
 fi
+if [[ -n "$network_config" ]]; then
+    scripts/kconfig/merge_config.sh -m .config "$network_config"
+fi
 make olddefconfig
+if [[ -n "$network_config" ]]; then
+    while IFS= read -r option; do
+        if [[ "$option" == CONFIG_*=y ]]; then
+            grep -Fxq "$option" .config || { printf 'Missing %s\n' "$option" >&2; exit 1; }
+        fi
+    done < "$network_config"
+fi
 for flag in ANDROID_BINDER_IPC ANDROID_BINDERFS U_SERIAL_CONSOLE \
     CGROUP_DEVICE SECCOMP_FILTER SECURITY_SELINUX NET_NS IPC_NS; do
     grep -qx "CONFIG_$flag=y" .config

@@ -13,6 +13,8 @@ def replace_once(source, old, new):
 
 include = '#include "internal.h"\n'
 trace_include = include + '#include "smt510-tee-trace.h"\n'
+trace_mali = '--trace-mali' in sys.argv[1:]
+trace_display = '--trace-display' in sys.argv[1:]
 open_path = Path('fs/open.c')
 ioctl_path = Path('fs/ioctl.c')
 open_source = replace_once(open_path.read_text(), include, trace_include)
@@ -42,6 +44,17 @@ if '--trace-netd' in sys.argv[1:]:
 \treturn fd;
 }''',
     )
+if trace_mali:
+    open_source = replace_once(
+        open_source,
+        '\tputname(tmp);\n\treturn fd;\n}',
+        '''\tif (!strncmp(tmp->name, "/dev/mali", 9) || !strncmp(tmp->name, "/dev/dri/", 9))
+\t\tpr_info_ratelimited("SMT510_MALI_PROBE: open comm=%s path=%s result=%d\\n",
+\t\t\t\t    current->comm, tmp->name, fd);
+\tputname(tmp);
+\treturn fd;
+}''',
+    )
 
 ioctl_source = ioctl_path.read_text()
 if include in ioctl_source:
@@ -60,11 +73,25 @@ for section in (native, compat):
         raise ValueError('Unexpected native or compat ioctl exits')
 
 
-def trace_ioctl(section):
+def trace_ioctl(section, abi):
+    if trace_display:
+        section = replace_once(
+            section,
+            '\tif (fd_empty(f))\n\t\treturn -EBADF;',
+            '\tif (fd_empty(f)) {\n'
+            f'\t\tsmt510_display_ioctl(NULL, cmd, -EBADF, "{abi}");\n'
+            '\t\treturn -EBADF;\n\t}',
+        )
     section = section.replace('\t\treturn error;', '\t\tgoto trace;', 1)
+    mali = '\n\tsmt510_mali_ioctl(fd_file(f), cmd, error);' if trace_mali else ''
+    display = (
+        f'\n\tsmt510_display_ioctl(fd_file(f), cmd, error, "{abi}");'
+        if trace_display else ''
+    )
     return section.replace(
         '\n\treturn error;\n}',
-        '\ntrace:\n\tsmt510_tee_ioctl(fd_file(f), cmd, error);\n\treturn error;\n}',
+        '\ntrace:\n\tsmt510_tee_ioctl(fd_file(f), cmd, error);' + mali + display
+        + '\n\treturn error;\n}',
         1,
     )
 
@@ -95,5 +122,47 @@ static inline void smt510_tee_ioctl(const struct file *file, unsigned int cmd, i
 				    current->comm, name, cmd, result);
 }
 ''')
+    if trace_mali:
+        output.write(r'''
+static inline void smt510_mali_ioctl(const struct file *file, unsigned int cmd, int result)
+{
+	const char *name = file->f_path.dentry->d_name.name;
+
+	if (S_ISCHR(file_inode(file)->i_mode) &&
+	    (!strncmp(name, "mali", 4) || !strncmp(name, "renderD", 7)))
+		pr_info_ratelimited("SMT510_MALI_PROBE: ioctl comm=%s device=%s cmd=%#x result=%d\n",
+				    current->comm, name, cmd, result);
+}
+''')
+    if trace_display:
+        output.write(r'''
+#include <linux/major.h>
+
+/* Samsung's 32-bit Exynos composer passes this request to ioctl(). */
+#define SMT510_WIN_CONFIG 0x441046d1
+
+static inline void smt510_display_ioctl(const struct file *file, unsigned int cmd,
+					int result, const char *abi)
+{
+	static atomic_t present_messages = ATOMIC_INIT(0);
+	static atomic_t framebuffer_messages = ATOMIC_INIT(0);
+	const struct inode *inode = file ? file_inode(file) : NULL;
+	atomic_t *messages;
+
+	if (cmd == SMT510_WIN_CONFIG)
+		messages = &present_messages;
+	else if (inode && S_ISCHR(inode->i_mode) && imajor(inode) == FB_MAJOR)
+		messages = &framebuffer_messages;
+	else
+		return;
+
+	if (atomic_read(messages) < 32 && atomic_inc_return(messages) <= 32)
+		pr_info("SMT510_DISPLAY_IOCTL: abi=%s comm=%s node=%pd dev=%u:%u cmd=%#x result=%d\n",
+			abi, current->comm, file ? file->f_path.dentry : NULL,
+			inode ? imajor(inode) : 0, inode ? iminor(inode) : 0, cmd, result);
+}
+''')
 open_path.write_text(open_source)
-ioctl_path.write_text(ioctl_source[:native_start] + trace_ioctl(native) + trace_ioctl(compat))
+ioctl_path.write_text(
+    ioctl_source[:native_start] + trace_ioctl(native, 'native') + trace_ioctl(compat, 'compat')
+)

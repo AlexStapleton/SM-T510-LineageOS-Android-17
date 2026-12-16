@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #define _GNU_SOURCE
+#ifdef ANDROID_RAM_METADATA
+#include <dirent.h>
+#include <limits.h>
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/filter.h>
@@ -30,6 +34,9 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef ANDROID_MATCHED_ROM
+#include <linux/loop.h>
+#endif
 
 #define ROOT "/android-first-stage"
 #define GUARD "/android-device-guard"
@@ -195,6 +202,14 @@ static void run_first_stage(void)
 		fprintf(stderr, "The device cgroup did not deny a userdata open\n");
 		exit(1);
 	}
+#ifdef ANDROID_RAM_PERSISTENT
+	fd = open("/dev/mmcblk0p20", O_RDONLY | O_CLOEXEC);
+	if (fd >= 0 || errno != EPERM) {
+		fprintf(stderr, "The device cgroup did not deny a physical persistent open\n");
+		exit(1);
+	}
+	puts("SMT510_PERSISTENT: physical persistent open denied by the device cgroup");
+#endif
 #ifdef ANDROID_APEX_LOOP
 	require_readonly("/dev/mmcblk0p22");
 	require_readonly("/dev/mmcblk0p14");
@@ -293,6 +308,7 @@ static int is_block_source(const char *line, const char *source)
 }
 
 enum probe_configuration {
+	ROOT_FSTAB,
 	VENDOR_FSTAB,
 	VENDOR_INIT,
 	NETD_INIT,
@@ -323,6 +339,7 @@ static void stage_configuration(const char *path, const char *temporary,
 		int skip = 0;
 
 		switch (config) {
+		case ROOT_FSTAB:
 		case VENDOR_FSTAB:
 			skip = is_block_source(entry, BLOCK_PREFIX "cache") ||
 			       is_block_source(entry, BLOCK_PREFIX "efs") ||
@@ -352,7 +369,12 @@ static void stage_configuration(const char *path, const char *temporary,
 	free(line);
 	if (ferror(input) || fclose(input) || fclose(output))
 		die("finish Android storage configuration");
-	if (changed != (config == NETD_INIT ? 1 : 4)) {
+	int expected = 4;
+	if (config == ROOT_FSTAB)
+		expected = 3;
+	if (config == NETD_INIT)
+		expected = 1;
+	if (changed != expected) {
 		fprintf(stderr, "Unexpected number of diagnostic changes in %s: %d\n", path, changed);
 		exit(1);
 	}
@@ -361,12 +383,198 @@ static void stage_configuration(const char *path, const char *temporary,
 		die("bind RAM-backed Android storage configuration");
 }
 
+#ifdef ANDROID_MATCHED_ROM
+static void mount_ram_image(const char *image, const char *mountpoint, unsigned long flags)
+{
+	struct loop_config config = { .info.lo_flags = LO_FLAGS_READ_ONLY | LO_FLAGS_AUTOCLEAR };
+	char device[64];
+	int control_fd, backing_fd, loop_fd, index;
+
+	backing_fd = open(image, O_RDONLY | O_CLOEXEC);
+	control_fd = open("/dev/loop-control", O_RDWR | O_CLOEXEC);
+	if (backing_fd < 0 || control_fd < 0)
+		die("open the RAM filesystem and loop control");
+	index = ioctl(control_fd, LOOP_CTL_GET_FREE);
+	close(control_fd);
+	if (index < 0)
+		die("allocate the RAM loop device");
+	snprintf(device, sizeof(device), "/dev/loop%d", index);
+	loop_fd = open(device, O_RDONLY | O_CLOEXEC);
+	config.fd = backing_fd;
+	if (loop_fd < 0 || ioctl(loop_fd, LOOP_CONFIGURE, &config))
+		die("attach the read-only RAM filesystem");
+	close(backing_fd);
+	require_readonly(device);
+	if (mkdir(mountpoint, 0700) || mount(device, mountpoint, "ext4", flags, "noload"))
+		die("mount the prelabelled RAM filesystem read-only");
+	close(loop_fd);
+}
+
+static void bind_labelled_file(const char *source, const char *target, const char *label,
+			       unsigned long flags)
+{
+	char actual[128];
+	size_t size = strlen(label) + 1;
+
+	if (getxattr(source, "security.selinux", actual, sizeof(actual)) != (ssize_t)size ||
+	    memcmp(actual, label, size)) {
+		fprintf(stderr, "Unexpected SELinux label on %s\n", source);
+		exit(1);
+	}
+	if (mount(source, target, NULL, MS_BIND, NULL) ||
+	    mount(NULL, target, NULL, MS_BIND | MS_REMOUNT | flags, NULL))
+		die("bind a prelabelled RAM file read-only");
+}
+
+#ifdef ANDROID_SOFTWARE_KEYMINT
+static void stage_software_keymint(void)
+{
+	const unsigned long flags = MS_RDONLY | MS_NODEV | MS_NOSUID;
+	const char *mountpoint = STORAGE_STAGE "/keymint-image";
+
+	mount_ram_image("/etc/smt510-keymint.ext4", mountpoint, flags);
+	bind_labelled_file(STORAGE_STAGE "/keymint-image/keymint",
+			  ROOT "/vendor/bin/hw/android.hardware.keymaster@4.0-service",
+			  "u:object_r:hal_keymaster_default_exec:s0", flags);
+	bind_labelled_file(STORAGE_STAGE "/keymint-image/keymint.rc",
+			  ROOT "/vendor/etc/init/android.hardware.keymaster@4.0-service.rc",
+			  "u:object_r:vendor_configs_file:s0", flags | MS_NOEXEC);
+	bind_labelled_file(STORAGE_STAGE "/keymint-image/manifest.xml",
+			  ROOT "/vendor/etc/vintf/manifest.xml",
+			  "u:object_r:vendor_configs_file:s0", flags | MS_NOEXEC);
+	bind_labelled_file(STORAGE_STAGE "/keymint-image/plat_sepolicy.cil",
+			  ROOT "/system/etc/selinux/plat_sepolicy.cil",
+			  "u:object_r:sepolicy_file:s0", flags | MS_NOEXEC);
+#ifdef ANDROID_DRM_ANDROID_BUFFER
+#ifdef ANDROID_DRM_COMPOSER
+	bind_labelled_file(STORAGE_STAGE "/keymint-image/hwcomposer.exynos7904.so",
+			  ROOT "/vendor/lib/hw/hwcomposer.exynos7904.so",
+			  "u:object_r:vendor_file:s0", flags);
+	puts("SMT510_COMPOSER: staged read-only simpledrm composer");
+#endif
+	bind_labelled_file(STORAGE_STAGE "/keymint-image/composer.rc",
+			  ROOT "/vendor/etc/init/android.hardware.graphics.composer@2.1-service.rc",
+			  "u:object_r:vendor_configs_file:s0", flags | MS_NOEXEC);
+	bind_labelled_file(STORAGE_STAGE "/keymint-image/drm_file_contexts",
+			  ROOT "/vendor/etc/selinux/vendor_file_contexts",
+			  "u:object_r:vendor_configs_file:s0", flags | MS_NOEXEC);
+	puts("SMT510_ANDROID_DRM: staged Android buffer probe and DRM device labels");
+#endif
+#ifdef ANDROID_OPTIONAL_GPU_ACCOUNTING
+	bind_labelled_file(STORAGE_STAGE "/keymint-image/libmeminfo32.so",
+			  ROOT "/system/lib/libmeminfo.so", "u:object_r:system_lib_file:s0", flags);
+	bind_labelled_file(STORAGE_STAGE "/keymint-image/libmeminfo64.so",
+			  ROOT "/system/lib64/libmeminfo.so", "u:object_r:system_lib_file:s0", flags);
+	puts("SMT510_GPU_ACCOUNTING: staged read-only libmeminfo overlays");
+#endif
+	if (mount(STORAGE_STAGE "/keymint-image/lib64", ROOT "/vendor/lost+found",
+		  NULL, MS_BIND, NULL) ||
+	    mount(NULL, ROOT "/vendor/lost+found", NULL, MS_BIND | MS_REMOUNT | flags, NULL))
+		die("mount read-only KeyMint libraries");
+	puts("SMT510_SOFTWARE_KEYMINT: staged disposable AIDL software service");
+}
+#endif
+
+#ifdef ANDROID_RAM_PERSISTENT
+static void stage_ram_persistent(void)
+{
+	const char *device = "/dev/loop7";
+	const unsigned long flags = MS_RDONLY | MS_NODEV | MS_NOSUID | MS_NOEXEC;
+	const unsigned long long capacity = 1024 * 1024;
+	struct loop_config config = { 0 };
+	struct loop_info64 attached;
+	struct statfs filesystem;
+	struct stat node, backing;
+	unsigned long long size;
+	int file, loop;
+
+	file = open(STORAGE_STAGE "/persistent.test", O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+	loop = open(device, O_RDWR | O_CLOEXEC | O_NOFOLLOW);
+	if (file < 0 || loop < 0 || fstatfs(file, &filesystem) ||
+	    filesystem.f_type != TMPFS_MAGIC || fstat(file, &backing) ||
+	    fstat(loop, &node) || !S_ISBLK(node.st_mode) ||
+	    major(node.st_rdev) != 7 || minor(node.st_rdev) != 7 ||
+	    ftruncate(file, capacity))
+		die("prepare disposable persistent test block");
+	config.fd = file;
+	/* LOOP_CONFIGURE fails if this minor already has a backing file. */
+	if (ioctl(loop, LOOP_CONFIGURE, &config) ||
+	    ioctl(loop, LOOP_GET_STATUS64, &attached) ||
+	    ioctl(loop, BLKGETSIZE64, &size) || size != capacity ||
+	    attached.lo_device != backing.st_dev || attached.lo_inode != backing.st_ino ||
+	    (attached.lo_flags & LO_FLAGS_READ_ONLY))
+		die("verify RAM backing of persistent test block");
+	close(loop);
+	close(file);
+
+	bind_labelled_file(STORAGE_STAGE "/gralloc-image/vendor_build.prop",
+			  ROOT "/vendor/build.prop", "u:object_r:vendor_file:s0", flags);
+	bind_labelled_file(STORAGE_STAGE "/gralloc-image/vendor_ueventd.rc",
+			  ROOT "/vendor/etc/ueventd.rc", "u:object_r:vendor_configs_file:s0", flags);
+	puts("SMT510_PERSISTENT: loop7 verified as a fresh 1 MiB tmpfs-backed block");
+}
+#endif
+
+static void stage_cgroup_descriptor(void)
+{
+	const char *mountpoint = STORAGE_STAGE "/cgroup-image";
+	const unsigned long flags = MS_RDONLY | MS_NODEV | MS_NOSUID | MS_NOEXEC;
+
+	mount_ram_image("/etc/smt510-cgroups.ext4", mountpoint, flags);
+	bind_labelled_file(STORAGE_STAGE "/cgroup-image/cgroups_28.json",
+			  ROOT "/system/etc/task_profiles/cgroups_28.json",
+			  "u:object_r:cgroup_desc_file:s0", flags);
+	puts("ANDROID_SERVICES_PROBE: schedtune optional; RAM cgroup descriptor has cgroup_desc_file xattr");
+}
+
+#ifdef ANDROID_LEGACY_GRALLOC
+static void stage_legacy_gralloc(void)
+{
+	const char *mountpoint = STORAGE_STAGE "/gralloc-image";
+	const unsigned long flags = MS_RDONLY | MS_NODEV | MS_NOSUID;
+	const char *label = "u:object_r:system_lib_file:s0";
+
+	mount_ram_image("/etc/smt510-gralloc.ext4", mountpoint, flags);
+	bind_labelled_file(STORAGE_STAGE "/gralloc-image/lib64/libui.so",
+			  ROOT "/system/lib64/libui.so", label, flags);
+	bind_labelled_file(STORAGE_STAGE "/gralloc-image/lib/libui.so",
+			  ROOT "/system/lib/libui.so", label, flags);
+	puts("SMT510_GRALLOC: legacy libui overlays mounted read-only for both ABIs");
+#ifdef ANDROID_ION_LABEL
+	bind_labelled_file(STORAGE_STAGE "/gralloc-image/vendor_file_contexts",
+			  ROOT "/vendor/etc/selinux/vendor_file_contexts",
+			  "u:object_r:vendor_configs_file:s0", flags | MS_NOEXEC);
+	puts("SMT510_ION: read-only file-context overlay assigns the system DMA-BUF device label");
+#endif
+#ifdef ANDROID_FMQ_MEMFD
+	bind_labelled_file(STORAGE_STAGE "/gralloc-image/init.rc",
+			  ROOT "/system/etc/init/hw/init.rc",
+			  "u:object_r:system_file:s0", flags | MS_NOEXEC);
+	puts("SMT510_FMQ: read-only init overlay will select memfd at early-init");
+#endif
+}
+#endif
+#endif
+
 static void prepare_ram_storage(void)
 {
 	if ((mkdir(STORAGE_STAGE, 0700) && errno != EEXIST) ||
 	    mount("tmpfs", STORAGE_STAGE, "tmpfs", MS_NODEV | MS_NOSUID | MS_NOEXEC,
 		  "size=2m,mode=0700"))
 		die("create temporary Android storage configuration mount");
+#ifdef ANDROID_MATCHED_ROM
+	stage_configuration(ROOT "/fstab.exynos7904", STORAGE_STAGE "/root-fstab", ROOT_FSTAB);
+	stage_cgroup_descriptor();
+#ifdef ANDROID_LEGACY_GRALLOC
+	stage_legacy_gralloc();
+#endif
+#ifdef ANDROID_RAM_PERSISTENT
+	stage_ram_persistent();
+#endif
+#ifdef ANDROID_SOFTWARE_KEYMINT
+	stage_software_keymint();
+#endif
+#endif
 	stage_configuration(ROOT "/vendor/etc/fstab.exynos7904",
 			    STORAGE_STAGE "/fstab", VENDOR_FSTAB);
 	stage_configuration(ROOT "/vendor/etc/init/init.exynos7904.rc",
@@ -380,6 +588,95 @@ static void prepare_ram_storage(void)
 }
 #endif
 
+#ifdef ANDROID_RAM_METADATA
+#define SYSTEM_ROOT "/android-system-ro"
+
+static void attach_system_entry(const char *name)
+{
+	char source[sizeof(SYSTEM_ROOT) + NAME_MAX + 1];
+	char target[sizeof(ROOT) + NAME_MAX + 1];
+	char label[128], link[PATH_MAX];
+	struct stat info;
+	ssize_t length;
+	int fd;
+
+	snprintf(source, sizeof(source), "%s/%s", SYSTEM_ROOT, name);
+	snprintf(target, sizeof(target), "%s/%s", ROOT, name);
+	if (lstat(source, &info))
+		die(source);
+	if (S_ISLNK(info.st_mode)) {
+		length = readlink(source, link, sizeof(link) - 1);
+		if (length < 0 || length == sizeof(link) - 1)
+			die(source);
+		link[length] = '\0';
+		if (symlink(link, target) || lchown(target, info.st_uid, info.st_gid))
+			die(target);
+		length = lgetxattr(source, "security.selinux", label, sizeof(label));
+		if (length < 0 || lsetxattr(target, "security.selinux", label, length, 0))
+			die("preserve Android root symlink label");
+		return;
+	}
+	if (S_ISDIR(info.st_mode)) {
+		if (mkdir(target, 0755))
+			die(target);
+	} else if (S_ISREG(info.st_mode)) {
+		fd = open(target, O_CREAT | O_EXCL | O_CLOEXEC | O_RDONLY, 0600);
+		if (fd < 0 || close(fd))
+			die(target);
+	} else {
+		fprintf(stderr, "Unsupported Android root entry: %s\n", source);
+		exit(1);
+	}
+	if (mount(source, target, NULL, MS_BIND, NULL))
+		die(target);
+}
+
+static void prepare_ram_metadata(void)
+{
+	static const char root_label[] = "u:object_r:rootfs:s0";
+	static const char metadata_label[] = "u:object_r:metadata_file:s0";
+	struct dirent *entry;
+	struct statfs metadata;
+	DIR *entries;
+
+	/* Keep the installed System filesystem read-only and give init a metadata mountpoint. */
+	if (mkdir(SYSTEM_ROOT, 0755) ||
+	    mount("/dev/mmcblk0p25", SYSTEM_ROOT, "ext4", MS_RDONLY, "noload") ||
+	    mount("tmpfs", ROOT, "tmpfs", MS_NODEV | MS_NOSUID,
+		  "size=1m,mode=0755") ||
+	    setxattr(ROOT, "security.selinux", root_label, sizeof(root_label), 0))
+		die("prepare Android root mountpoints");
+	entries = opendir(SYSTEM_ROOT);
+	if (!entries)
+		die("open read-only System root");
+	for (;;) {
+		errno = 0;
+		entry = readdir(entries);
+		if (!entry) {
+			if (errno)
+				die("read System root entries");
+			break;
+		}
+		if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, ".."))
+			attach_system_entry(entry->d_name);
+	}
+	closedir(entries);
+	if (mkdir(ROOT "/metadata", 0755) ||
+	    mount("tmpfs", ROOT "/metadata", "tmpfs", MS_NODEV | MS_NOSUID | MS_NOEXEC,
+		  "size=32m,mode=0771,uid=0,gid=1000") ||
+	    setxattr(ROOT "/metadata", "security.selinux", metadata_label,
+		     sizeof(metadata_label), 0) ||
+	    mount(NULL, ROOT, NULL, MS_REMOUNT | MS_RDONLY | MS_NODEV | MS_NOSUID, NULL) ||
+	    statfs(ROOT "/metadata", &metadata))
+		die("prepare guarded RAM-backed metadata");
+	if (metadata.f_type != TMPFS_MAGIC) {
+		fputs("Unexpected filesystem at diagnostic /metadata\n", stderr);
+		exit(1);
+	}
+	puts("SMT510_METADATA: /metadata is RAM-backed; Android root and System are read-only");
+}
+#endif
+
 int main(int argc, char **argv)
 {
 	const struct timespec delay = { .tv_nsec = 100000000 };
@@ -389,7 +686,10 @@ int main(int argc, char **argv)
 #ifdef ANDROID_SECOND_STAGE
 	struct statfs data;
 
-	namespaces |= CLONE_NEWNET | CLONE_NEWIPC;
+	namespaces |= CLONE_NEWIPC;
+#ifndef ANDROID_MATCHED_ROM
+	namespaces |= CLONE_NEWNET;
+#endif
 #endif
 
 	if (argc == 2 && !strcmp(argv[1], "--self-test")) {
@@ -403,16 +703,32 @@ int main(int argc, char **argv)
 	require_readonly("/dev/mmcblk0p25");
 	require_readonly("/dev/mmcblk0p26");
 	require_readonly("/dev/mmcblk0p33");
+#ifdef ANDROID_RAM_PERSISTENT
+	require_readonly("/dev/mmcblk0p20");
+#endif
 	if (unshare(namespaces) ||
 	    mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL))
-		die("isolate mounts and PID namespace");
+		die("isolate Android namespaces");
+#ifdef ANDROID_MATCHED_ROM
+	/* Linux exposes the global JIT setting only in the initial network namespace. */
+	if (access("/proc/sys/net/core/bpf_jit_enable", F_OK))
+		die("verify the BPF JIT control in Android's network namespace");
+	puts("ANDROID_SERVICES_PROBE: initial network namespace; BPF JIT control visible");
+#endif
 	if (mkdir(ROOT, 0755) && errno != EEXIST)
 		die("create Android root mountpoint");
-	if (mount("/dev/mmcblk0p25", ROOT, "ext4", MS_RDONLY, "noload") ||
-	    mount("/dev/mmcblk0p26", ROOT "/vendor", "ext4", MS_RDONLY, "noload"))
-		die("mount read-only system and vendor");
+#ifdef ANDROID_RAM_METADATA
+	prepare_ram_metadata();
+#else
+	if (mount("/dev/mmcblk0p25", ROOT, "ext4", MS_RDONLY, "noload"))
+		die("mount read-only system");
+#endif
+	if (mount("/dev/mmcblk0p26", ROOT "/vendor", "ext4", MS_RDONLY, "noload"))
+		die("mount read-only vendor");
 #ifdef ANDROID_SECOND_STAGE
-#ifdef ANDROID_FULL_APEX
+#if defined(ANDROID_DESKTOP) && defined(ANDROID_FULL_APEX)
+	const char *data_options = "size=896m,mode=0771,uid=1000,gid=1000";
+#elif defined(ANDROID_FULL_APEX)
 	const char *data_options = "size=640m,mode=0771,uid=1000,gid=1000";
 #else
 	const char *data_options = "size=192m,mode=0771,uid=1000,gid=1000";
@@ -448,7 +764,13 @@ int main(int argc, char **argv)
 #ifdef ANDROID_REAL_SETUP
 	close(ORIGINAL_INIT_FD);
 #endif
-	for (tick = 0; tick < 250; tick++) {
+#ifdef ANDROID_MATCHED_ROM
+	/* Give a full Android framework boot three minutes inside the guard. */
+	const int max_ticks = 1800;
+#else
+	const int max_ticks = 250;
+#endif
+	for (tick = 0; tick < max_ticks; tick++) {
 		waited = waitpid(child, &status, WNOHANG);
 		if (waited == child) {
 			if (WIFEXITED(status)) {

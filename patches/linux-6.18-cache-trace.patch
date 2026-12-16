@@ -1,0 +1,70 @@
+diff --git a/drivers/dma-buf/dma-heap.c b/drivers/dma-buf/dma-heap.c
+--- a/drivers/dma-buf/dma-heap.c
++++ b/drivers/dma-buf/dma-heap.c
+@@ -443,6 +452,15 @@
+ 		dma_buf_put(dmabuf);
+ 		return -EFAULT;
+ 	}
++
++	if (dmabuf->size >= 9216000 && dmabuf->size <= 10485760) {
++		static atomic_t events = ATOMIC_INIT(0);
++
++		if (atomic_read(&events) < 40 && atomic_inc_return(&events) <= 40)
++			pr_info("T510CACHE alloc ino=%lu bytes=%zu comm=%s flags=%#x\n",
++				file_inode(dmabuf->file)->i_ino, dmabuf->size,
++				current->comm, request.flags);
++	}
+ 	dma_buf_fd_install(dmabuf, fd);
+ 	pr_info_once("SMT510_ION: allocated %llu bytes through system DMA-BUF heap, flags=%#x\n",
+ 		     request.len, request.flags);
+diff --git a/drivers/dma-buf/heaps/system_heap.c b/drivers/dma-buf/heaps/system_heap.c
+--- a/drivers/dma-buf/heaps/system_heap.c
++++ b/drivers/dma-buf/heaps/system_heap.c
+@@ -149,6 +149,15 @@
+ 	struct system_heap_buffer *buffer = dmabuf->priv;
+ 	struct dma_heap_attachment *a;
+ 
++
++	if (dmabuf->size >= 9216000 && dmabuf->size <= 10485760) {
++		static atomic_t events = ATOMIC_INIT(0);
++
++		if (atomic_read(&events) < 16 && atomic_inc_return(&events) <= 16)
++			pr_info("T510CACHE begin ino=%lu bytes=%zu comm=%s wc=%d\n",
++				file_inode(dmabuf->file)->i_ino, dmabuf->size,
++				current->comm, buffer->uncached);
++	}
+ 	mutex_lock(&buffer->lock);
+ 
+ 	if (buffer->vmap_cnt)
+@@ -170,6 +179,15 @@
+ 	struct system_heap_buffer *buffer = dmabuf->priv;
+ 	struct dma_heap_attachment *a;
+ 
++
++	if (dmabuf->size >= 9216000 && dmabuf->size <= 10485760) {
++		static atomic_t events = ATOMIC_INIT(0);
++
++		if (atomic_read(&events) < 16 && atomic_inc_return(&events) <= 16)
++			pr_info("T510CACHE end ino=%lu bytes=%zu comm=%s wc=%d\n",
++				file_inode(dmabuf->file)->i_ino, dmabuf->size,
++				current->comm, buffer->uncached);
++	}
+ 	mutex_lock(&buffer->lock);
+ 
+ 	if (buffer->vmap_cnt)
+@@ -196,6 +214,15 @@
+ 	if (buffer->uncached)
+ 		vma->vm_page_prot = pgprot_writecombine(vma->vm_page_prot);
+ 
++
++	if (dmabuf->size >= 9216000 && dmabuf->size <= 10485760) {
++		static atomic_t events = ATOMIC_INIT(0);
++
++		if (atomic_read(&events) < 60 && atomic_inc_return(&events) <= 60)
++			pr_info("T510CACHE mmap ino=%lu bytes=%zu comm=%s wc=%d\n",
++				file_inode(dmabuf->file)->i_ino, dmabuf->size,
++				current->comm, buffer->uncached);
++	}
+ 	for_each_sgtable_page(table, &piter, vma->vm_pgoff) {
+ 		struct page *page = sg_page_iter_page(&piter);
+ 

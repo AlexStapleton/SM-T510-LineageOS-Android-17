@@ -41,6 +41,10 @@ test -x "$root/system/bin/gta3xlwifi_first_stage_init"
 test -r "$root/system/bin/init"
 test -x "$root/system/bin/bootstrap/linker64"
 test -r "$root/vendor/etc/fstab.exynos7904"
+if [ -f /etc/smt510-system.sha256 ]; then
+    test "$(readlink "$root/product")" = /system/product
+    (cd "$root" && sha256sum -c /etc/smt510-system.sha256)
+fi
 sha256sum "$root/system/bin/gta3xlwifi_first_stage_init"
 printf 'system/bin/init ELF header: '
 od -An -v -t x1 -N 20 "$root/system/bin/init"

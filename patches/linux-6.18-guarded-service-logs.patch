@@ -1,0 +1,170 @@
+diff --git a/net/unix/af_unix.c b/net/unix/af_unix.c
+--- a/net/unix/af_unix.c
++++ b/net/unix/af_unix.c
+@@ -2109,6 +2109,141 @@ static void unix_orphan_scm(struct sock *sk, struct sk_buff *skb)
+ 	skb->destructor = sock_wfree;
+ }
+ 
++/* Mirror bounded Android boot diagnostics to the existing serial kernel log. */
++static void smt510_log_service(const struct sock *peer, const struct sk_buff *skb)
++{
++	static const char log_socket[] = "/dev/socket/logdw";
++	static atomic_t surface_messages = ATOMIC_INIT(0);
++	static atomic_t surface_fatal_messages = ATOMIC_INIT(0);
++	static atomic_t netd_messages = ATOMIC_INIT(0);
++	static atomic_t system_messages = ATOMIC_INIT(0);
++	static atomic_t system_warnings = ATOMIC_INIT(0);
++	static atomic_t system_errors = ATOMIC_INIT(0);
++	static atomic_t system_fatals = ATOMIC_INIT(0);
++	static atomic_t zygote_messages = ATOMIC_INIT(0);
++	static atomic_t tombstone_messages = ATOMIC_INIT(0);
++	static atomic_t camera_messages = ATOMIC_INIT(0);
++	static atomic_t camera_server_dump = ATOMIC_INIT(0);
++	static atomic_t camera_provider_dump = ATOMIC_INIT(0);
++	static atomic_t ui_test_messages = ATOMIC_INIT(0);
++	static atomic_t ui_anr_messages = ATOMIC_INIT(0);
++	static atomic_t health_messages = ATOMIC_INIT(0);
++	static atomic_t lmkd_messages = ATOMIC_INIT(0);
++	static atomic_t composer_messages = ATOMIC_INIT(0);
++	static atomic_t bluetooth_messages = ATOMIC_INIT(0);
++	static atomic_t bluetooth_dump = ATOMIC_INIT(0);
++	static int system_tombstone_pid;
++	static int camera_server_pid;
++	static int camera_provider_pid;
++	static int bluetooth_dump_pid;
++	const struct unix_address *address;
++	char comm[TASK_COMM_LEN], data[640];
++	const char *tag, *text, *separator;
++	atomic_t *messages;
++	size_t length;
++	int pid;
++	/* One byte for the log ID, two for the thread ID and eight for time. */
++	const size_t header = 11;
++
++	address = smp_load_acquire(&unix_sk(peer)->addr);
++	if (!address || address->len != offsetof(struct sockaddr_un, sun_path) + sizeof(log_socket) ||
++	    memcmp(address->name->sun_path, log_socket, sizeof(log_socket)))
++		return;
++	get_task_comm(comm, current->group_leader);
++	if (!strcmp(comm, "surfaceflinger"))
++		messages = &surface_messages;
++	else if (!strcmp(comm, "netd"))
++		messages = &netd_messages;
++	else if (!strcmp(comm, "lmkd"))
++		messages = &lmkd_messages;
++	else if (!strncmp(comm, "composer@", 9))
++		messages = &composer_messages;
++	else if (strstr(comm, "bluetooth") || !strcmp(comm, "com.android.blu"))
++		messages = &bluetooth_messages;
++	else if (!strcmp(comm, "system_server"))
++		messages = &system_messages;
++	else if (!strncmp(comm, "zygote", 6))
++		messages = &zygote_messages;
++	else if (!strcmp(comm, "cameraserver") || !strcmp(comm, "provider@4.0-se"))
++		messages = &camera_messages;
++	else if (!strcmp(comm, "log") || !strcmp(comm, "com.smt510.uite") ||
++		 !strcmp(comm, "m.smt510.uitest"))
++		messages = &ui_test_messages;
++	else if (!strncmp(comm, "crash_dump", 10))
++		messages = &tombstone_messages;
++	else
++		return;
++	length = min_t(size_t, skb->len, sizeof(data) - 1);
++	if (length <= header + 2 || skb_copy_bits(skb, 0, data, length))
++		return;
++	/* Only the text-formatted main, system and crash buffers. */
++	if (data[0] != 0 && data[0] != 3 && data[0] != 4)
++		return;
++	data[length] = '\0';
++	tag = data + header + 1;
++	separator = memchr(tag, '\0', length - header - 1);
++	if (!separator || separator + 1 >= data + length)
++		return;
++	text = separator + 1;
++	if (messages == &ui_test_messages) {
++		if (!strcmp(tag, "SMT510_UI_ANR"))
++			messages = &ui_anr_messages;
++		else if (!strcmp(tag, "SMT510_HEALTH"))
++			messages = &health_messages;
++		else if (strcmp(tag, "SMT510_UI_TEST"))
++			return;
++	}
++	if ((messages == &composer_messages || messages == &bluetooth_messages) &&
++	    data[header] < 5)
++		return;
++	if (messages == &surface_messages) {
++		if (data[header] == 7)
++			messages = &surface_fatal_messages;
++		else if (!strcmp(tag, "libprocessgroup"))
++			return;
++	}
++	if (messages == &system_messages) {
++		if (data[0] == 4 || data[header] == 7 ||
++		    !strcmp(tag, "AndroidRuntime") || !strcmp(tag, "Watchdog") ||
++		    (data[header] >= 6 && (!strcmp(tag, "System") ||
++		     !strcmp(tag, "SystemServer") || !strcmp(tag, "SystemServerInitThreadPool") ||
++		     !strcmp(tag, "libc"))))
++			messages = &system_fatals;
++		else if (data[header] >= 6)
++			messages = &system_errors;
++		else if (data[header] == 5)
++			messages = &system_warnings;
++	}
++	if (messages == &zygote_messages && data[header] < 5 &&
++	    strcmp(tag, "Zygote"))
++		return;
++	pid = task_tgid_nr(current);
++	if (messages == &tombstone_messages) {
++		if (!strcmp(tag, "DEBUG") && strstarts(text, "Cmdline: ")) {
++			if (!strcmp(text, "Cmdline: system_server\n"))
++				WRITE_ONCE(system_tombstone_pid, pid);
++			else if (!strcmp(text, "Cmdline: /system/bin/cameraserver\n") ||
++				 !strcmp(text, "Cmdline: cameraserver\n"))
++				cmpxchg(&camera_server_pid, 0, pid);
++			else if (strstr(text, "vendor.samsung.hardware.camera.provider@4.0-service"))
++				cmpxchg(&camera_provider_pid, 0, pid);
++			else if (strstr(text, "bluetooth"))
++				WRITE_ONCE(bluetooth_dump_pid, pid);
++		}
++		if (READ_ONCE(camera_server_pid) == pid)
++			messages = &camera_server_dump;
++		else if (READ_ONCE(camera_provider_pid) == pid)
++			messages = &camera_provider_dump;
++		else if (READ_ONCE(bluetooth_dump_pid) == pid)
++			messages = &bluetooth_dump;
++		else if (READ_ONCE(system_tombstone_pid) != pid)
++			return;
++	}
++	if (atomic_read(messages) < 100 && atomic_inc_return(messages) <= 100)
++		pr_info("SMT510_SERVICE_LOG: %s[%d] %*pE: %*pE\n", comm, pid,
++			(int)(separator - tag), tag, (int)strlen(text), text);
++}
++
+ /*
+  *	Send AF_UNIX data.
+  */
+@@ -2210,8 +2345,9 @@ lookup:
+ 		goto out_sock_put;
+ 	}
+ 
+ 	err = unix_maybe_add_creds(skb, sk, other);
+ 	if (err)
+ 		goto out_sock_put;
++	smt510_log_service(other, skb);
+ 
+ restart:
+diff --git a/kernel/exit.c b/kernel/exit.c
+--- a/kernel/exit.c
++++ b/kernel/exit.c
+@@ -920,6 +920,11 @@ void __noreturn do_exit(long code)
+ 	kcov_task_exit(tsk);
+ 	kmsan_task_exit(tsk);
+ 
+ 	synchronize_group_exit(tsk, code);
++	if (thread_group_leader(tsk) &&
++	    (!strcmp(tsk->comm, "system_server") || !strncmp(tsk->comm, "zygote", 6)))
++		pr_info("SMT510_RUNTIME_EXIT: %s[%d] status=%#lx group_status=%#x\n",
++			tsk->comm, task_tgid_nr(tsk), code,
++			tsk->signal->group_exit_code);
+ 	ptrace_event(PTRACE_EVENT_EXIT, code);
+ 	user_events_exit(tsk);

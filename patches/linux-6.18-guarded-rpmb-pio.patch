@@ -1,0 +1,18 @@
+diff --git a/drivers/mmc/host/dw_mmc.c b/drivers/mmc/host/dw_mmc.c
+--- a/drivers/mmc/host/dw_mmc.c
++++ b/drivers/mmc/host/dw_mmc.c
+@@ -1085,7 +1085,14 @@ static int dw_mci_submit_data_dma(struct dw_mci *host, struct mmc_data *data)
+ 	u32 temp;
+ 
+ 	host->using_dma = 0;
+ 
++	/* Use the existing PIO path for the guarded RPMB comparison. */
++	if (READ_ONCE(host->probe_rpmb)) {
++		dev_info_ratelimited(host->dev, "RPMB data using PIO (%u blocks, %u bytes each)\n",
++				     data->blocks, data->blksz);
++		return -EOPNOTSUPP;
++	}
++
+ 	/* If we don't have a channel, we can't do DMA */
+ 	if (!host->use_dma)
+ 		return -ENODEV;

@@ -1,0 +1,103 @@
+diff --git a/mali_kbase_defs.h b/mali_kbase_defs.h
+--- a/mali_kbase_defs.h
++++ b/mali_kbase_defs.h
+@@ -492,7 +492,11 @@
+ 	u8                  group_id;
+ 	spinlock_t          pool_lock;
+ 	struct list_head    page_list;
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	struct shrinker     *reclaim;
++#else
+ 	struct shrinker     reclaim;
++#endif
+ 
+ 	struct kbase_mem_pool *next_pool;
+ 
+diff --git a/mali_kbase_mem_pool.c b/mali_kbase_mem_pool.c
+--- a/mali_kbase_mem_pool.c
++++ b/mali_kbase_mem_pool.c
+@@ -326,7 +326,11 @@
+ 	struct kbase_mem_pool *pool;
+ 	size_t pool_size;
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	pool = s->private_data;
++#else
+ 	pool = container_of(s, struct kbase_mem_pool, reclaim);
++#endif
+ 
+ 	kbase_mem_pool_lock(pool);
+ 	if (pool->dont_reclaim && !pool->dying) {
+@@ -345,7 +349,11 @@
+ 	struct kbase_mem_pool *pool;
+ 	unsigned long freed;
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	pool = s->private_data;
++#else
+ 	pool = container_of(s, struct kbase_mem_pool, reclaim);
++#endif
+ 
+ 	kbase_mem_pool_lock(pool);
+ 	if (pool->dont_reclaim && !pool->dying) {
+@@ -382,6 +390,8 @@
+ 		struct kbase_device *kbdev,
+ 		struct kbase_mem_pool *next_pool)
+ {
++	struct shrinker *shrinker;
++
+ 	if (WARN_ON(group_id < 0) ||
+ 		WARN_ON(group_id >= MEMORY_GROUP_MANAGER_NR_GROUPS)) {
+ 		return -EINVAL;
+@@ -398,20 +408,30 @@
+ 	spin_lock_init(&pool->pool_lock);
+ 	INIT_LIST_HEAD(&pool->page_list);
+ 
+-	/* Register shrinker */
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	shrinker = shrinker_alloc(0, "mali-kbase-pool");
++	if (!shrinker)
++		return -ENOMEM;
++	shrinker->private_data = pool;
++	pool->reclaim = shrinker;
++#else
++	shrinker = &pool->reclaim;
++#endif
+ #if LINUX_VERSION_CODE < KERNEL_VERSION(3, 12, 0)
+-	pool->reclaim.shrink = kbase_mem_pool_reclaim_shrink;
++	shrinker->shrink = kbase_mem_pool_reclaim_shrink;
+ #else
+-	pool->reclaim.count_objects = kbase_mem_pool_reclaim_count_objects;
+-	pool->reclaim.scan_objects = kbase_mem_pool_reclaim_scan_objects;
++	shrinker->count_objects = kbase_mem_pool_reclaim_count_objects;
++	shrinker->scan_objects = kbase_mem_pool_reclaim_scan_objects;
+ #endif
+-	pool->reclaim.seeks = DEFAULT_SEEKS;
+-	/* Kernel versions prior to 3.1 :
+-	 * struct shrinker does not define batch */
++	shrinker->seeks = DEFAULT_SEEKS;
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 1, 0)
+-	pool->reclaim.batch = 0;
++	shrinker->batch = 0;
+ #endif
+-	register_shrinker(&pool->reclaim);
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	shrinker_register(shrinker);
++#else
++	register_shrinker(shrinker);
++#endif
+ 
+ 	pool_dbg(pool, "initialized\n");
+ 
+@@ -436,7 +456,11 @@
+ 
+ 	pool_dbg(pool, "terminate()\n");
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	shrinker_free(pool->reclaim);
++#else
+ 	unregister_shrinker(&pool->reclaim);
++#endif
+ 
+ 	kbase_mem_pool_lock(pool);
+ 	pool->max_size = 0;

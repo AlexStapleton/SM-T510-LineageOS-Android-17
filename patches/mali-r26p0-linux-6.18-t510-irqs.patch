@@ -1,0 +1,61 @@
+diff --git a/mali_kbase_core_linux.c b/mali_kbase_core_linux.c
+--- a/mali_kbase_core_linux.c
++++ b/mali_kbase_core_linux.c
+@@ -88,6 +88,7 @@
+ #include <linux/fs.h>
+ #include <linux/uaccess.h>
+ #include <linux/interrupt.h>
++#include <linux/irq.h>
+ #include <linux/mm.h>
+ #include <linux/compat.h>	/* is_compat_task/in_compat_syscall */
+ #include <linux/mman.h>
+@@ -467,9 +468,41 @@
+ 	return dev_get_drvdata(dev);
+ }
+ 
++#ifdef MALI_T510_MAINLINE
+ int assign_irqs(struct kbase_device *kbdev)
+ {
++	static const char * const names[] = {
++		[JOB_IRQ_TAG] = "job",
++		[MMU_IRQ_TAG] = "mmu",
++		[GPU_IRQ_TAG] = "gpu",
++	};
+ 	struct platform_device *pdev;
++	unsigned int i;
++	int irq;
++
++	if (!kbdev)
++		return -ENODEV;
++
++	pdev = to_platform_device(kbdev->dev);
++	for (i = 0; i < ARRAY_SIZE(names); i++) {
++		irq = platform_get_irq_byname(pdev, names[i]);
++		if (irq < 0)
++			return irq;
++
++		kbdev->irqs[i].irq = irq;
++		kbdev->irqs[i].flags = irq_get_trigger_type(irq) & IRQF_TRIGGER_MASK;
++	}
++
++	dev_info(kbdev->dev, "G3D IRQs job=%d mmu=%d gpu=%d\n",
++		 kbdev->irqs[JOB_IRQ_TAG].irq, kbdev->irqs[MMU_IRQ_TAG].irq,
++		 kbdev->irqs[GPU_IRQ_TAG].irq);
++
++	return 0;
++}
++#else
++int assign_irqs(struct kbase_device *kbdev)
++{
++	struct platform_device *pdev;
+ 	int i;
+ 
+ 	if (!kbdev)
+@@ -508,6 +541,7 @@
+ 
+ 	return 0;
+ }
++#endif
+ 
+ /* Find a particular kbase device (as specified by minor number), or find the "first" device if -1 is specified */
+ struct kbase_device *kbase_find_device(int minor)

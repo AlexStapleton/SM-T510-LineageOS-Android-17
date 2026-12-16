@@ -3,6 +3,10 @@ set -euo pipefail
 
 project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 run=${1:-$project/runs/android-netfilter}
+network_config=${2:-}
+if [[ -n "$network_config" ]]; then
+    network_config=$(realpath -e -- "$network_config")
+fi
 mkdir -p -- "$run" "$project/build"
 run=$(cd -- "$run" && pwd)
 exec 9>"$project/build/.build.lock"
@@ -23,4 +27,4 @@ if ! "${kernel_git[@]}" apply --reverse --check "$patch" >/dev/null 2>&1; then
     "${kernel_git[@]}" apply --check "$patch"
     "${kernel_git[@]}" apply "$patch"
 fi
-bash ram-probe/build-android-services-6.18.sh "$project" "$run" android-services-netfilter
+bash ram-probe/build-android-services-6.18.sh "$project" "$run" android-services-netfilter "$network_config"

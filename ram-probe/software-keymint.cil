@@ -1,0 +1,10 @@
+; Extend the existing Samsung HAL domain only in the disposable guarded boot.
+; The platform's KeyMint rules already define Binder and KeyMint/RKP access.
+(typeattributeset hal_keymint (hal_keymaster_default))
+(typeattributeset hal_keymint_server (hal_keymaster_default))
+; Keep the overlay nosuid and permit its normal init-to-HAL domain transition.
+(allow init hal_keymaster_default (process2 (nosuid_transition)))
+(allow hal_keymaster_default hal_secureclock_service (service_manager (add find)))
+(allow hal_keymaster_default hal_sharedsecret_service (service_manager (add find)))
+(allow hal_keymint_client hal_secureclock_service (service_manager (find)))
+(allow hal_keymint_client hal_sharedsecret_service (service_manager (find)))

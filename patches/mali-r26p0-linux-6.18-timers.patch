@@ -1,0 +1,142 @@
+diff --git a/mali_kbase_vinstr.c b/mali_kbase_vinstr.c
+--- a/mali_kbase_vinstr.c
++++ b/mali_kbase_vinstr.c
+@@ -467,8 +467,13 @@
+ 
+ 	mutex_init(&vctx->lock);
+ 	INIT_LIST_HEAD(&vctx->clients);
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	hrtimer_setup(&vctx->dump_timer, kbasep_vinstr_dump_timer,
++		      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
++#else
+ 	hrtimer_init(&vctx->dump_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+ 	vctx->dump_timer.function = kbasep_vinstr_dump_timer;
++#endif
+ 	INIT_WORK(&vctx->dump_work, kbasep_vinstr_dump_worker);
+ 
+ 	*out_vctx = vctx;
+diff --git a/backend/gpu/mali_kbase_pm_driver.c b/backend/gpu/mali_kbase_pm_driver.c
+--- a/backend/gpu/mali_kbase_pm_driver.c
++++ b/backend/gpu/mali_kbase_pm_driver.c
+@@ -1371,8 +1371,13 @@
+ 	INIT_WORK(&stt->work, shader_poweroff_timer_stop_callback);
+ 
+ 	stt->needed = false;
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	hrtimer_setup(&stt->timer, shader_tick_timer_callback,
++		      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
++#else
+ 	hrtimer_init(&stt->timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+ 	stt->timer.function = shader_tick_timer_callback;
++#endif
+ 	stt->configured_interval = HR_TIMER_DELAY_NSEC(DEFAULT_PM_GPU_POWEROFF_TICK_NS);
+ 	stt->configured_ticks = DEFAULT_PM_POWEROFF_TICK_SHADER;
+ 
+@@ -2001,8 +2006,13 @@
+ 	rtdata.timed_out = 0;
+ 
+ 	/* Create a timer to use as a timeout on the reset */
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	hrtimer_setup_on_stack(&rtdata.timer, kbasep_reset_timeout,
++		      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
++#else
+ 	hrtimer_init_on_stack(&rtdata.timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+ 	rtdata.timer.function = kbasep_reset_timeout;
++#endif
+ 
+ 	hrtimer_start(&rtdata.timer, HR_TIMER_DELAY_MSEC(RESET_TIMEOUT),
+ 							HRTIMER_MODE_REL);
+diff --git a/backend/gpu/mali_kbase_jm_hw.c b/backend/gpu/mali_kbase_jm_hw.c
+--- a/backend/gpu/mali_kbase_jm_hw.c
++++ b/backend/gpu/mali_kbase_jm_hw.c
+@@ -1471,10 +1471,15 @@
+ 	INIT_WORK(&kbdev->hwaccess.backend.reset_work,
+ 						kbasep_reset_timeout_worker);
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	hrtimer_setup(&kbdev->hwaccess.backend.reset_timer, kbasep_reset_timer_callback,
++		      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
++#else
+ 	hrtimer_init(&kbdev->hwaccess.backend.reset_timer, CLOCK_MONOTONIC,
+ 							HRTIMER_MODE_REL);
+ 	kbdev->hwaccess.backend.reset_timer.function =
+ 						kbasep_reset_timer_callback;
++#endif
+ 
+ 	return 0;
+ }
+diff --git a/backend/gpu/mali_kbase_js_backend.c b/backend/gpu/mali_kbase_js_backend.c
+--- a/backend/gpu/mali_kbase_js_backend.c
++++ b/backend/gpu/mali_kbase_js_backend.c
+@@ -31,11 +31,6 @@
+ #include <backend/gpu/mali_kbase_jm_internal.h>
+ #include <backend/gpu/mali_kbase_js_internal.h>
+ 
+-/* MALI_SEC_INTEGRATION  */
+-#if (LINUX_VERSION_CODE > KERNEL_VERSION(4, 14, 0))
+-#include <soc/samsung/exynos-debug.h>
+-#endif
+-
+ /*
+  * Hold the runpool_mutex for this
+  */
+@@ -314,9 +309,14 @@
+ {
+ 	struct kbase_backend_data *backend = &kbdev->hwaccess.backend;
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	hrtimer_setup(&backend->scheduling_timer, timer_callback,
++		      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
++#else
+ 	hrtimer_init(&backend->scheduling_timer, CLOCK_MONOTONIC,
+ 							HRTIMER_MODE_REL);
+ 	backend->scheduling_timer.function = timer_callback;
++#endif
+ 	backend->timer_running = false;
+ 
+ 	return 0;
+diff --git a/mali_kbase_softjobs.c b/mali_kbase_softjobs.c
+--- a/mali_kbase_softjobs.c
++++ b/mali_kbase_softjobs.c
+@@ -267,7 +267,11 @@
+ 	}
+ 
+ 	if (cancel_timer)
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++		timer_delete(&kctx->soft_job_timeout);
++#else
+ 		del_timer(&kctx->soft_job_timeout);
++#endif
+ 	spin_unlock_irqrestore(&kctx->waiting_soft_jobs_lock, lflags);
+ }
+ 
+diff --git a/mali_kbase_jd.c b/mali_kbase_jd.c
+--- a/mali_kbase_jd.c
++++ b/mali_kbase_jd.c
+@@ -1730,7 +1730,11 @@
+ 	 * queued outside the job scheduler.
+ 	 */
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	timer_delete_sync(&kctx->soft_job_timeout);
++#else
+ 	del_timer_sync(&kctx->soft_job_timeout);
++#endif
+ 	list_for_each_safe(entry, tmp, &kctx->waiting_soft_jobs) {
+ 		katom = list_entry(entry, struct kbase_jd_atom, queue);
+ 		kbase_cancel_soft_job(katom);
+diff --git a/tl/mali_kbase_timeline_io.c b/tl/mali_kbase_timeline_io.c
+--- a/tl/mali_kbase_timeline_io.c
++++ b/tl/mali_kbase_timeline_io.c
+@@ -322,7 +322,11 @@
+ 
+ 	/* Stop autoflush timer before releasing access to streams. */
+ 	atomic_set(&timeline->autoflush_timer_active, 0);
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	timer_delete_sync(&timeline->autoflush_timer);
++#else
+ 	del_timer_sync(&timeline->autoflush_timer);
++#endif
+ 
+ 	atomic_set(timeline->timeline_flags, 0);
+ 	return 0;

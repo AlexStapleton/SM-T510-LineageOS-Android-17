@@ -1,0 +1,140 @@
+diff --git a/drivers/gpu/drm/drm_fbdev_shmem.c b/drivers/gpu/drm/drm_fbdev_shmem.c
+--- a/drivers/gpu/drm/drm_fbdev_shmem.c
++++ b/drivers/gpu/drm/drm_fbdev_shmem.c
+@@ -1,7 +1,10 @@
+ // SPDX-License-Identifier: MIT
+ 
++#include <linux/compat.h>
+ #include <linux/export.h>
+ #include <linux/fb.h>
++#include <linux/of.h>
++#include <linux/uaccess.h>
+ 
+ #include <drm/drm_drv.h>
+ #include <drm/drm_fbdev_shmem.h>
+@@ -69,6 +72,114 @@
+ 	kfree(fb_helper);
+ }
+ 
++/* Fixed panel ABI used by the SM-T510 Samsung framebuffer composer. */
++struct t510_fb_res_info {
++	__u32 width;
++	__u32 height;
++	__u32 dsc_enabled;
++	__u32 dsc_width;
++	__u32 dsc_height;
++};
++
++struct t510_fb_display_info {
++	__u32 hwc_version;
++	__u32 psr_mode;
++	__u32 multi_resolution_enabled;
++	__u32 resolution_count;
++	struct t510_fb_res_info resolutions[5];
++	__u32 chip_version;
++	__u8 reserved[128];
++};
++
++struct t510_fb_mode {
++	__u32 index;
++	__u32 width;
++	__u32 height;
++	__u32 width_mm;
++	__u32 height_mm;
++	__u32 refresh_hz;
++	__u32 group;
++};
++
++#define T510_FB_DISPLAY_INFO	_IOW('F', 260, struct t510_fb_display_info)
++#define T510_FB_MODE_COUNT	_IOW('F', 188, __u32)
++#define T510_FB_GET_MODE	_IOW('F', 189, struct t510_fb_mode)
++#define T510_FB_CURRENT_MODE	_IOW('F', 193, __u32)
++
++static_assert(T510_FB_DISPLAY_INFO == 0x40f84704);
++static_assert(T510_FB_MODE_COUNT == 0x400446bc);
++static_assert(T510_FB_GET_MODE == 0x401c46bd);
++static_assert(T510_FB_CURRENT_MODE == 0x400446c1);
++
++static int t510_fb_display_ioctl(struct fb_info *info, unsigned int cmd,
++				void __user *arg)
++{
++	struct drm_fb_helper *helper = info->par;
++	const struct t510_fb_mode mode = {
++		.width = 1200,
++		.height = 1920,
++		.width_mm = 135,
++		.height_mm = 216,
++		.refresh_hz = 60,
++	};
++	__u32 __user *value = arg;
++	__u32 input;
++
++	if (cmd != T510_FB_DISPLAY_INFO && cmd != T510_FB_MODE_COUNT &&
++	    cmd != T510_FB_GET_MODE && cmd != T510_FB_CURRENT_MODE)
++		return -ENOTTY;
++
++	if (strcmp(helper->dev->driver->name, "simpledrm") ||
++	    !of_machine_is_compatible("samsung,t510") ||
++	    READ_ONCE(info->var.xres) != mode.width ||
++	    READ_ONCE(info->var.yres) != mode.height)
++		return -ENOTTY;
++
++	switch (cmd) {
++	case T510_FB_DISPLAY_INFO: {
++		const struct t510_fb_display_info panel = {
++			.hwc_version = 2,
++			.chip_version = 7885,
++		};
++
++		if (get_user(input, value))
++			return -EFAULT;
++		if (input != panel.hwc_version)
++			return -EINVAL;
++		return copy_to_user(arg, &panel, sizeof(panel)) ? -EFAULT : 0;
++	}
++	case T510_FB_MODE_COUNT:
++		return put_user(1, value);
++	case T510_FB_CURRENT_MODE:
++		return put_user(0, value);
++	case T510_FB_GET_MODE:
++		if (get_user(input, value))
++			return -EFAULT;
++		if (input != mode.index)
++			return -EINVAL;
++		if (copy_to_user(arg, &mode, sizeof(mode)))
++			return -EFAULT;
++		pr_info_once("SMT510_DISPLAY: composer mode 0 is 1200x1920 at 60 Hz, 135x216 mm\n");
++		return 0;
++	}
++
++	return -ENOTTY;
++}
++
++static int drm_fbdev_shmem_fb_ioctl(struct fb_info *info, unsigned int cmd,
++				   unsigned long arg)
++{
++	return t510_fb_display_ioctl(info, cmd, (void __user *)arg);
++}
++
++#ifdef CONFIG_COMPAT
++static int drm_fbdev_shmem_fb_compat_ioctl(struct fb_info *info, unsigned int cmd,
++					  unsigned long arg)
++{
++	return t510_fb_display_ioctl(info, cmd, compat_ptr(arg));
++}
++#endif
++
+ static const struct fb_ops drm_fbdev_shmem_fb_ops = {
+ 	.owner = THIS_MODULE,
+ 	.fb_open = drm_fbdev_shmem_fb_open,
+@@ -76,6 +187,10 @@
+ 	__FB_DEFAULT_DEFERRED_OPS_RDWR(drm_fbdev_shmem),
+ 	DRM_FB_HELPER_DEFAULT_OPS,
+ 	__FB_DEFAULT_DEFERRED_OPS_DRAW(drm_fbdev_shmem),
++	.fb_ioctl = drm_fbdev_shmem_fb_ioctl,
++#ifdef CONFIG_COMPAT
++	.fb_compat_ioctl = drm_fbdev_shmem_fb_compat_ioctl,
++#endif
+ 	.fb_mmap = drm_fbdev_shmem_fb_mmap,
+ 	.fb_destroy = drm_fbdev_shmem_fb_destroy,
+ };

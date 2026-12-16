@@ -1,0 +1,146 @@
+diff --git a/mali_kbase_mem.c b/mali_kbase_mem.c
+--- a/mali_kbase_mem.c
++++ b/mali_kbase_mem.c
+@@ -1587,7 +1587,11 @@
+ 	unsigned long map_start;
+ 	size_t map_size;
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	mmap_assert_locked(current->mm);
++#else
+ 	lockdep_assert_held(&current->mm->mmap_sem);
++#endif
+ 
+ 	if ((uintptr_t) uaddr + size < (uintptr_t) uaddr) /* overflow check */
+ 		return NULL;
+@@ -4339,6 +4343,12 @@
+ 			alloc->imported.user_buf.nr_pages,
+ 			reg->flags & KBASE_REG_GPU_WR ? FOLL_WRITE : 0,
+ 			pages, NULL);
++#elif LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	mmap_assert_locked(mm);
++	pinned_pages = get_user_pages_remote(mm, address,
++			alloc->imported.user_buf.nr_pages,
++			reg->flags & KBASE_REG_GPU_WR ? FOLL_WRITE : 0,
++			pages, NULL);
+ #else
+ 	pinned_pages = get_user_pages_remote(NULL, mm,
+ 			address,
+diff --git a/mali_kbase_jd.c b/mali_kbase_jd.c
+--- a/mali_kbase_jd.c
++++ b/mali_kbase_jd.c
+@@ -280,7 +280,11 @@
+ #endif /* CONFIG_MALI_DMA_FENCE */
+ 
+ 	/* Take the processes mmap lock */
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	mmap_read_lock(current->mm);
++#else
+ 	down_read(&current->mm->mmap_sem);
++#endif
+ 
+ 	/* need to keep the GPU VM locked while we set up UMM buffers */
+ 	kbase_gpu_vm_lock(katom->kctx);
+@@ -340,7 +344,11 @@
+ 	kbase_gpu_vm_unlock(katom->kctx);
+ 
+ 	/* Release the processes mmap lock */
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	mmap_read_unlock(current->mm);
++#else
+ 	up_read(&current->mm->mmap_sem);
++#endif
+ 
+ #ifdef CONFIG_MALI_DMA_FENCE
+ 	if (implicit_sync) {
+@@ -365,7 +373,11 @@
+ #ifdef CONFIG_MALI_DMA_FENCE
+ failed_dma_fence_setup:
+ 	/* Lock the processes mmap lock */
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	mmap_read_lock(current->mm);
++#else
+ 	down_read(&current->mm->mmap_sem);
++#endif
+ 
+ 	/* lock before we unmap */
+ 	kbase_gpu_vm_lock(katom->kctx);
+@@ -381,7 +393,11 @@
+ 	kbase_gpu_vm_unlock(katom->kctx);
+ 
+ 	/* Release the processes mmap lock */
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	mmap_read_unlock(current->mm);
++#else
+ 	up_read(&current->mm->mmap_sem);
++#endif
+ 
+  early_err_out:
+ 	kfree(katom->extres);
+diff --git a/mali_kbase_debug_mem_view.c b/mali_kbase_debug_mem_view.c
+--- a/mali_kbase_debug_mem_view.c
++++ b/mali_kbase_debug_mem_view.c
+@@ -49,6 +49,7 @@
+ struct debug_mem_data {
+ 	struct list_head mapping_list;
+ 	struct kbase_context *kctx;
++	struct file *context_file;
+ };
+ 
+ struct debug_mem_seq_off {
+@@ -208,10 +209,18 @@
+ {
+ 	struct kbase_context *const kctx = i->i_private;
+ 	struct debug_mem_data *mem_data;
++	struct file *context_file;
+ 	int ret;
+ 
+-	if (get_file_rcu(kctx->filp) == 0)
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	context_file = get_file_active(&kctx->filp);
++	if (!context_file)
+ 		return -ENOENT;
++#else
++	context_file = kctx->filp;
++	if (!context_file || get_file_rcu(context_file) == 0)
++		return -ENOENT;
++#endif
+ 
+ 	ret = seq_open(file, &ops);
+ 	if (ret)
+@@ -224,6 +233,7 @@
+ 	}
+ 
+ 	mem_data->kctx = kctx;
++	mem_data->context_file = context_file;
+ 
+ 	INIT_LIST_HEAD(&mem_data->mapping_list);
+ 
+@@ -268,14 +278,13 @@
+ 	}
+ 	seq_release(i, file);
+ open_fail:
+-	fput(kctx->filp);
++	fput(context_file);
+ 
+ 	return ret;
+ }
+ 
+ static int debug_mem_release(struct inode *inode, struct file *file)
+ {
+-	struct kbase_context *const kctx = inode->i_private;
+ 	struct seq_file *sfile = file->private_data;
+ 	struct debug_mem_data *mem_data = sfile->private;
+ 	struct debug_mem_mapping *mapping;
+@@ -290,10 +299,9 @@
+ 		kfree(mapping);
+ 	}
+ 
++	fput(mem_data->context_file);
+ 	kfree(mem_data);
+ 
+-	fput(kctx->filp);
+-
+ 	return 0;
+ }
+ 

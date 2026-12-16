@@ -1,0 +1,101 @@
+diff --git a/drivers/mmc/core/queue.c b/drivers/mmc/core/queue.c
+--- a/drivers/mmc/core/queue.c
++++ b/drivers/mmc/core/queue.c
+@@ -247,7 +247,7 @@
+ 	struct mmc_host *host = card->host;
+ 	enum mmc_issue_type issue_type;
+ 	enum mmc_issued issued;
+-	bool get_card, cqe_retune_ok;
++	bool get_card, cqe_retune_ok, trace_rpmb;
+ 	blk_status_t ret;
+ 
+ 	if (mmc_card_removed(mq->card)) {
+@@ -256,11 +256,17 @@
+ 	}
+ 
+ 	issue_type = mmc_issue_type(mq, req);
++	trace_rpmb = (req_op(req) == REQ_OP_DRV_IN || req_op(req) == REQ_OP_DRV_OUT) &&
++		     req_to_mmc_queue_req(req)->drv_op == MMC_DRV_OP_IOCTL_RPMB;
++	if (trace_rpmb)
++		dev_info_ratelimited(&card->dev, "RPMB queue dispatch entered\n");
+ 
+ 	spin_lock_irq(&mq->lock);
+ 
+ 	if (mq->recovery_needed || mq->busy) {
+ 		spin_unlock_irq(&mq->lock);
++		if (trace_rpmb)
++			dev_info_ratelimited(&card->dev, "RPMB queue dispatch deferred\n");
+ 		return BLK_STS_RESOURCE;
+ 	}
+ 
+@@ -304,8 +310,13 @@
+ 		req->rq_flags |= RQF_DONTPREP;
+ 	}
+ 
++	if (trace_rpmb)
++		dev_info_ratelimited(&card->dev, "RPMB queue card acquisition start (claim=%d)\n",
++				     get_card);
+ 	if (get_card)
+ 		mmc_get_card(card, &mq->ctx);
++	if (trace_rpmb)
++		dev_info_ratelimited(&card->dev, "RPMB queue card acquisition returned\n");
+ 
+ 	if (host->cqe_enabled) {
+ 		host->retune_now = host->need_retune && cqe_retune_ok &&
+diff --git a/drivers/mmc/core/block.c b/drivers/mmc/core/block.c
+--- a/drivers/mmc/core/block.c
++++ b/drivers/mmc/core/block.c
+@@ -543,7 +543,12 @@
+ 
+ 	mrq.cmd = &cmd;
+ 
++	if (idata->rpmb)
++		dev_info_ratelimited(&card->dev, "RPMB target partition switch start (%u)\n",
++				     target_part);
+ 	err = mmc_blk_part_switch(card, target_part);
++	if (idata->rpmb)
++		dev_info_ratelimited(&card->dev, "RPMB target partition switch returned %d\n", err);
+ 	if (err)
+ 		return err;
+ 
+@@ -577,7 +582,13 @@
+ 	if (r1b_resp)
+ 		mmc_prepare_busy_cmd(card->host, &cmd, busy_timeout_ms);
+ 
++	if (idata->rpmb)
++		dev_info_ratelimited(&card->dev, "RPMB command %u start (%u blocks)\n",
++				     cmd.opcode, data.blocks);
+ 	mmc_wait_for_req(card->host, &mrq);
++	if (idata->rpmb)
++		dev_info_ratelimited(&card->dev, "RPMB command %u returned (sbc=%d cmd=%d data=%d)\n",
++				     cmd.opcode, sbc.error, cmd.error, data.error);
+ 	memcpy(&idata->ic.response, cmd.resp, sizeof(cmd.resp));
+ 
+ 	if (prev_idata) {
+@@ -2422,15 +2433,26 @@
+ 	struct mmc_blk_data *md = mq->blkdata;
+ 	struct mmc_card *card = md->queue.card;
+ 	struct mmc_host *host = card->host;
++	bool trace_rpmb = (req_op(req) == REQ_OP_DRV_IN || req_op(req) == REQ_OP_DRV_OUT) &&
++			  req_to_mmc_queue_req(req)->drv_op == MMC_DRV_OP_IOCTL_RPMB;
+ 	int ret;
+ 
++	if (trace_rpmb)
++		dev_info_ratelimited(&card->dev, "RPMB queue partition switch start (%u)\n",
++				     md->part_type);
+ 	ret = mmc_blk_part_switch(card, md->part_type);
++	if (trace_rpmb)
++		dev_info_ratelimited(&card->dev, "RPMB queue partition switch returned %d\n", ret);
+ 	if (ret)
+ 		return MMC_REQ_FAILED_TO_START;
+ 
+ 	switch (mmc_issue_type(mq, req)) {
+ 	case MMC_ISSUE_SYNC:
++		if (trace_rpmb)
++			dev_info_ratelimited(&card->dev, "RPMB wait for idle start\n");
+ 		ret = mmc_blk_wait_for_idle(mq, host);
++		if (trace_rpmb)
++			dev_info_ratelimited(&card->dev, "RPMB wait for idle returned %d\n", ret);
+ 		if (ret)
+ 			return MMC_REQ_BUSY;
+ 		switch (req_op(req)) {

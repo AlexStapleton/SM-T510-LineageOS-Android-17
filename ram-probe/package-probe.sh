@@ -5,6 +5,12 @@ project=$1
 run=$2
 version=${3:-6.15}
 diagnostic=${4:-}
+system_manifest=${5:-}
+if [[ -n "$system_manifest" ]]; then
+    test "$diagnostic" = android-services-netfilter
+    system_manifest=$(realpath -e -- "$system_manifest")
+    test -s "$system_manifest"
+fi
 full_apex=false
 trustonic=false
 if [[ "$diagnostic" = android-services-apex || "$diagnostic" = android-services-netfilter ]]; then
@@ -48,6 +54,41 @@ if [[ "$diagnostic" = android-* ]]; then
     install -m 0755 "$project/ram-probe/android-root-check" "$rootfs/bin/android-root-check"
     sh -n "$rootfs/bin/android-root-check"
 fi
+if [[ -n "$system_manifest" ]]; then
+    install -D -m 0644 "$system_manifest" "$rootfs/etc/smt510-system.sha256"
+    # tmpfs gets a transition label when Android loads policy. Keep this inode
+    # on a read-only ext4 filesystem in the initramfs so it retains its xattr.
+    cgroup_path=system/etc/task_profiles/cgroups_28.json
+    system_files=$(dirname -- "$system_manifest")
+    cgroup_hash=$(awk -v path="$cgroup_path" '$2 == path {print $1}' "$system_manifest")
+    [[ "$cgroup_hash" =~ ^[0-9a-f]{64}$ ]]
+    printf '%s  %s\n' "$cgroup_hash" "$system_files/$cgroup_path" | sha256sum -c -
+    mkdir "$stage/cgroup-files"
+    python3 - "$system_files/$cgroup_path" "$stage/cgroup-files/cgroups_28.json" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+source, destination = map(Path, sys.argv[1:])
+descriptor = json.loads(source.read_bytes())
+controllers = descriptor["Cgroups"]
+if len(controllers) != 1 or controllers[0]["Controller"] != "schedtune":
+    raise SystemExit("Unexpected API 28 cgroup descriptor")
+controllers[0]["Optional"] = True
+destination.write_text(json.dumps(descriptor, indent=2) + "\n", encoding="utf-8")
+PY
+    chmod 0644 "$stage/cgroup-files/cgroups_28.json"
+    printf 'u:object_r:cgroup_desc_file:s0\0' > "$stage/cgroup-label"
+    cgroup_image=$rootfs/etc/smt510-cgroups.ext4
+    truncate -s 1M "$cgroup_image"
+    mke2fs -q -F -t ext4 -b 1024 -O ^has_journal -d "$stage/cgroup-files" "$cgroup_image"
+    debugfs -w -R 'set_inode_field /cgroups_28.json uid 0' "$cgroup_image"
+    debugfs -w -R 'set_inode_field /cgroups_28.json gid 0' "$cgroup_image"
+    debugfs -w -R "ea_set -f $stage/cgroup-label /cgroups_28.json security.selinux" "$cgroup_image"
+    debugfs -R "ea_get -f $stage/cgroup-label-readback /cgroups_28.json security.selinux" "$cgroup_image"
+    cmp "$stage/cgroup-label" "$stage/cgroup-label-readback"
+    debugfs -R 'cat /cgroups_28.json' "$cgroup_image" | cmp "$stage/cgroup-files/cgroups_28.json" -
+fi
 if [[ "$diagnostic" = android-* && "$diagnostic" != android-root ]]; then
     guard=$project/ram-probe/android-init-guard.c
     stop=$project/ram-probe/android-init-stop.c
@@ -69,6 +110,9 @@ if [[ "$diagnostic" = android-* && "$diagnostic" != android-root ]]; then
     if $full_apex; then
         guard_flags+=(-DANDROID_FULL_APEX)
     fi
+    if [[ -n "$system_manifest" ]]; then
+        guard_flags+=(-DANDROID_MATCHED_ROM)
+    fi
     aarch64-linux-gnu-gcc -Wall -Wextra -Werror -O2 -static -s "${guard_flags[@]}" "$guard" -o "$rootfs/bin/android-init-guard"
     if [[ "$diagnostic" != android-services* ]]; then
         aarch64-linux-gnu-gcc -Wall -Wextra -Werror -O2 -static -s "$stop" -o "$rootfs/bin/android-init-stop"
@@ -81,10 +125,16 @@ fi
 aarch64-linux-gnu-as "$project/ram-probe/reboot-recovery.S" -o "$stage/reboot-recovery.o"
 aarch64-linux-gnu-ld -s "$stage/reboot-recovery.o" -o "$rootfs/bin/reboot-recovery"
 bash -n "$rootfs/init"
-(
-    cd "$rootfs"
-    LC_ALL=C find . -print0 | LC_ALL=C sort -z | cpio --null --create --format=newc --owner=0:0 --reproducible
-) | xz --format=lzma -6 > "$run/initramfs.lzma"
+if [[ -n "${SMT510_PREBUILT_INITRAMFS:-}" ]]; then
+    test -n "${SMT510_PREBUILT_INITRAMFS_SHA256:-}"
+    printf '%s  %s\n' "$SMT510_PREBUILT_INITRAMFS_SHA256" "$SMT510_PREBUILT_INITRAMFS" | sha256sum -c -
+    cp "$SMT510_PREBUILT_INITRAMFS" "$run/initramfs.lzma"
+else
+    (
+        cd "$rootfs"
+        LC_ALL=C find . -print0 | LC_ALL=C sort -z | cpio --null --create --format=newc --owner=0:0 --reproducible
+    ) | xz --format=lzma -6 > "$run/initramfs.lzma"
+fi
 xz --format=lzma -t "$run/initramfs.lzma"
 
 unzip -q "$project/inputs/uniLoader.zip" -d "$stage"
@@ -111,7 +161,12 @@ if [ "$version" = 6.15 ]; then
     fdtput -t s blob/dtb /chosen bootargs 'pmos.nosplash exynos7885.dispaud=1 cma=128M rdinit=/init console=tty0'
     fdtput -t s blob/dtb /soc@0/gpu@11500000 status disabled
 else
-    boot_cmdline='rdinit=/init console=tty0'
+    boot_cmdline='rdinit=/init'
+    if [[ "${SMT510_SERIAL_ONLY_CONSOLE:-0}" = 1 ]]; then
+        [[ "$diagnostic" = android-services* ]]
+    else
+        boot_cmdline+=" console=tty0"
+    fi
     if [[ "$diagnostic" = android-* && "$diagnostic" != android-root ]]; then
         boot_cmdline="$boot_cmdline androidboot.hardware=exynos7904 androidboot.selinux=enforcing"
     fi

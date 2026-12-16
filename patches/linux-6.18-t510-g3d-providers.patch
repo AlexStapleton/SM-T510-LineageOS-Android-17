@@ -1,0 +1,261 @@
+diff --git a/drivers/clk/samsung/clk-exynos7885.c b/drivers/clk/samsung/clk-exynos7885.c
+--- a/drivers/clk/samsung/clk-exynos7885.c
++++ b/drivers/clk/samsung/clk-exynos7885.c
+@@ -17,7 +17,7 @@
+ #include "clk-exynos-arm64.h"
+ 
+ /* NOTE: Must be equal to the last clock ID increased by one */
+-#define CLKS_NR_TOP			(CLK_MOUT_SHARED1_PLL + 1)
++#define CLKS_NR_TOP			(CLK_DOUT_G3D_SWITCH + 1)
+ #define CLKS_NR_CORE			(CLK_GOUT_ADC_S1 + 1)
+ #define CLKS_NR_PERI			(CLK_GOUT_TMU_PCLK + 1)
+ #define CLKS_NR_FSYS			(CLK_FSYS_USB30DRD_REF_CLK + 1)
+@@ -49,6 +49,7 @@
+ #define CLK_CON_DIV_CLKCMU_CORE_BUS		0x181c
+ #define CLK_CON_DIV_CLKCMU_CORE_CCI		0x1820
+ #define CLK_CON_DIV_CLKCMU_CORE_G3D		0x1824
++#define CLK_CON_DIV_CLKCMU_G3D_SWITCH		0x1858
+ #define CLK_CON_DIV_CLKCMU_FSYS_BUS		0x1844
+ #define CLK_CON_DIV_CLKCMU_FSYS_MMC_CARD	0x1848
+ #define CLK_CON_DIV_CLKCMU_FSYS_MMC_EMBD	0x184c
+@@ -74,6 +75,7 @@
+ #define CLK_CON_GAT_GATE_CLKCMU_CORE_BUS	0x201c
+ #define CLK_CON_GAT_GATE_CLKCMU_CORE_CCI	0x2020
+ #define CLK_CON_GAT_GATE_CLKCMU_CORE_G3D	0x2024
++#define CLK_CON_GAT_GATE_CLKCMU_G3D_SWITCH	0x2058
+ #define CLK_CON_GAT_GATE_CLKCMU_FSYS_BUS	0x2044
+ #define CLK_CON_GAT_GATE_CLKCMU_FSYS_MMC_CARD	0x2048
+ #define CLK_CON_GAT_GATE_CLKCMU_FSYS_MMC_EMBD	0x204c
+@@ -113,6 +115,7 @@
+ 	CLK_CON_DIV_CLKCMU_CORE_BUS,
+ 	CLK_CON_DIV_CLKCMU_CORE_CCI,
+ 	CLK_CON_DIV_CLKCMU_CORE_G3D,
++	CLK_CON_DIV_CLKCMU_G3D_SWITCH,
+ 	CLK_CON_DIV_CLKCMU_FSYS_BUS,
+ 	CLK_CON_DIV_CLKCMU_FSYS_MMC_CARD,
+ 	CLK_CON_DIV_CLKCMU_FSYS_MMC_EMBD,
+@@ -138,6 +141,7 @@
+ 	CLK_CON_GAT_GATE_CLKCMU_CORE_BUS,
+ 	CLK_CON_GAT_GATE_CLKCMU_CORE_CCI,
+ 	CLK_CON_GAT_GATE_CLKCMU_CORE_G3D,
++	CLK_CON_GAT_GATE_CLKCMU_G3D_SWITCH,
+ 	CLK_CON_GAT_GATE_CLKCMU_FSYS_BUS,
+ 	CLK_CON_GAT_GATE_CLKCMU_FSYS_MMC_CARD,
+ 	CLK_CON_GAT_GATE_CLKCMU_FSYS_MMC_EMBD,
+@@ -264,6 +268,8 @@
+ 	    CLK_CON_DIV_CLKCMU_CORE_CCI, 0, 3),
+ 	DIV(CLK_DOUT_CORE_G3D, "dout_core_g3d", "gout_core_g3d",
+ 	    CLK_CON_DIV_CLKCMU_CORE_G3D, 0, 3),
++	DIV(CLK_DOUT_G3D_SWITCH, "dout_g3d_switch", "gout_g3d_switch",
++	    CLK_CON_DIV_CLKCMU_G3D_SWITCH, 0, 3),
+ 
+ 	/* PERI */
+ 	DIV(CLK_DOUT_PERI_BUS, "dout_peri_bus", "gout_peri_bus",
+@@ -306,6 +312,8 @@
+ 	     CLK_CON_GAT_GATE_CLKCMU_CORE_CCI, 21, 0, 0),
+ 	GATE(CLK_GOUT_CORE_G3D, "gout_core_g3d", "mout_core_g3d",
+ 	     CLK_CON_GAT_GATE_CLKCMU_CORE_G3D, 21, 0, 0),
++	GATE(CLK_GOUT_G3D_SWITCH, "gout_g3d_switch", "dout_shared0_div2",
++	     CLK_CON_GAT_GATE_CLKCMU_G3D_SWITCH, 21, 0, 0),
+ 
+ 	/* PERI */
+ 	GATE(CLK_GOUT_PERI_BUS, "gout_peri_bus", "mout_peri_bus",
+@@ -820,6 +828,69 @@
+ 	.clk_name		= "dout_fsys_bus",
+ };
+ 
++/* ---- CMU_G3D ------------------------------------------------------------- */
++
++/* Register Offset definitions for CMU_G3D (0x11400000) */
++#define CLKS_NR_G3D			(CLK_DOUT_G3D_BUSP + 1)
++#define PLL_LOCKTIME_PLL_G3D			0x0000
++#define PLL_CON0_MUX_CLKCMU_G3D_SWITCH_USER	0x0100
++#define PLL_CON0_PLL_G3D			0x0120
++#define CLK_CON_MUX_MUX_CLK_G3D_BUSD		0x1004
++#define CLK_CON_DIV_DIV_CLK_G3D_BUSP		0x1800
++
++/*
++ * Only PLL, mux and divider registers are listed: CMU_G3D gates keep the
++ * hardware auto-gating mode the bootloader set, so probing writes nothing.
++ */
++static const unsigned long g3d_clk_regs[] __initconst = {
++	PLL_LOCKTIME_PLL_G3D,
++	PLL_CON0_MUX_CLKCMU_G3D_SWITCH_USER,
++	PLL_CON0_PLL_G3D,
++	CLK_CON_MUX_MUX_CLK_G3D_BUSD,
++	CLK_CON_DIV_DIV_CLK_G3D_BUSP,
++};
++
++/* Use the bootloader-programmed rate for the guarded test. */
++static const struct samsung_pll_clock g3d_pll_clks[] __initconst = {
++	PLL(pll_1417x, CLK_FOUT_G3D_PLL, "fout_g3d_pll", "oscclk",
++	    PLL_LOCKTIME_PLL_G3D, PLL_CON0_PLL_G3D, NULL),
++};
++
++PNAME(mout_g3d_pll_p)		= { "oscclk", "fout_g3d_pll" };
++PNAME(mout_g3d_switch_user_p)	= { "oscclk", "dout_g3d_switch" };
++PNAME(mout_g3d_busd_p)		= { "mout_g3d_pll", "mout_g3d_switch_user" };
++
++static const struct samsung_mux_clock g3d_mux_clks[] __initconst = {
++	MUX_F(CLK_MOUT_G3D_PLL, "mout_g3d_pll", mout_g3d_pll_p,
++	      PLL_CON0_PLL_G3D, 4, 1,
++	      CLK_SET_RATE_NO_REPARENT, 0),
++	MUX(CLK_MOUT_G3D_SWITCH_USER, "mout_g3d_switch_user",
++	    mout_g3d_switch_user_p, PLL_CON0_MUX_CLKCMU_G3D_SWITCH_USER, 4, 1),
++	/* This mux supplies both the Mali core and G3D data bus. */
++	MUX_F(CLK_MOUT_G3D_BUSD, "mout_g3d_busd", mout_g3d_busd_p,
++	      CLK_CON_MUX_MUX_CLK_G3D_BUSD, 0, 1,
++	      CLK_SET_RATE_NO_REPARENT, 0),
++};
++
++static const struct samsung_div_clock g3d_div_clks[] __initconst = {
++	DIV(CLK_DOUT_G3D_BUSP, "dout_g3d_busp", "mout_g3d_busd",
++	    CLK_CON_DIV_DIV_CLK_G3D_BUSP, 0, 3),
++};
++
++static const struct samsung_cmu_info g3d_cmu_info __initconst = {
++	.pll_clks		= g3d_pll_clks,
++	.nr_pll_clks		= ARRAY_SIZE(g3d_pll_clks),
++	.mux_clks		= g3d_mux_clks,
++	.nr_mux_clks		= ARRAY_SIZE(g3d_mux_clks),
++	.div_clks		= g3d_div_clks,
++	.nr_div_clks		= ARRAY_SIZE(g3d_div_clks),
++	.nr_clk_ids		= CLKS_NR_G3D,
++	.clk_regs		= g3d_clk_regs,
++	.nr_clk_regs		= ARRAY_SIZE(g3d_clk_regs),
++	/* Keep the switching clock running while CMU_G3D is in use. */
++	.clk_name		= "dout_g3d_switch",
++};
++
+ /* ---- platform_driver ----------------------------------------------------- */
+ 
+ static int __init exynos7885_cmu_probe(struct platform_device *pdev)
+@@ -841,6 +912,9 @@
+ 		.compatible = "samsung,exynos7885-cmu-fsys",
+ 		.data = &fsys_cmu_info,
+ 	}, {
++		.compatible = "samsung,exynos7885-cmu-g3d",
++		.data = &g3d_cmu_info,
++	}, {
+ 	},
+ };
+ 
+diff --git a/drivers/pmdomain/samsung/exynos-pm-domains.c b/drivers/pmdomain/samsung/exynos-pm-domains.c
+--- a/drivers/pmdomain/samsung/exynos-pm-domains.c
++++ b/drivers/pmdomain/samsung/exynos-pm-domains.c
+@@ -22,6 +22,7 @@
+ struct exynos_pm_domain_config {
+ 	/* Value for LOCAL_PWR_CFG and STATUS fields for each domain */
+ 	u32 local_pwr_cfg;
++	bool keep_on;
+ };
+ 
+ /*
+@@ -81,6 +82,12 @@
+ 	.local_pwr_cfg		= 0xf,
+ };
+ 
++/* Power-off requires the vendor sequence and CMU state restoration. */
++static const struct exynos_pm_domain_config exynos7885_g3d_cfg = {
++	.local_pwr_cfg		= 0xf,
++	.keep_on		= true,
++};
++
+ static const struct of_device_id exynos_pm_domain_of_match[] = {
+ 	{
+ 		.compatible = "samsung,exynos4210-pd",
+@@ -88,6 +95,9 @@
+ 	}, {
+ 		.compatible = "samsung,exynos5433-pd",
+ 		.data = &exynos5433_cfg,
++	}, {
++		.compatible = "samsung,exynos7885-g3d-pd",
++		.data = &exynos7885_g3d_cfg,
+ 	},
+ 	{ },
+ };
+@@ -139,6 +149,18 @@
+ 
+ 	on = readl_relaxed(pd->base + 0x4) & pd->local_pwr_cfg;
+ 
++	if (pm_domain_cfg->keep_on) {
++		if (on != pd->local_pwr_cfg) {
++			ret = exynos_pd_power_on(&pd->pd);
++			if (ret) {
++				iounmap(pd->base);
++				return ret;
++			}
++		}
++		pd->pd.flags |= GENPD_FLAG_ALWAYS_ON;
++		on = pd->local_pwr_cfg;
++	}
++
+ 	pm_genpd_init(&pd->pd, NULL, !on);
+ 	ret = of_genpd_add_provider_simple(np, &pd->pd);
+ 
+diff --git a/arch/arm64/boot/dts/exynos/exynos7885.dtsi b/arch/arm64/boot/dts/exynos/exynos7885.dtsi
+--- a/arch/arm64/boot/dts/exynos/exynos7885.dtsi
++++ b/arch/arm64/boot/dts/exynos/exynos7885.dtsi
+@@ -217,6 +217,38 @@
+ 				      "dout_peri_usi2";
+ 		};
+ 
++		cmu_g3d: clock-controller@11400000 {
++			compatible = "samsung,exynos7885-cmu-g3d";
++			reg = <0x11400000 0x8000>;
++			#clock-cells = <1>;
++			clocks = <&oscclk>,
++				 <&cmu_top CLK_DOUT_G3D_SWITCH>;
++			clock-names = "oscclk", "dout_g3d_switch";
++			power-domains = <&pd_g3d>;
++			status = "disabled";
++		};
++
++		gpu: gpu@11500000 {
++			compatible = "samsung,exynos7885-mali", "arm,mali-bifrost";
++			reg = <0x11500000 0x5000>;
++			interrupts = <GIC_SPI 159 IRQ_TYPE_LEVEL_HIGH>,
++				     <GIC_SPI 160 IRQ_TYPE_LEVEL_HIGH>,
++				     <GIC_SPI 158 IRQ_TYPE_LEVEL_HIGH>;
++			interrupt-names = "job", "mmu", "gpu";
++			clocks = <&cmu_g3d CLK_MOUT_G3D_BUSD>;
++			clock-names = "core";
++			power-domains = <&pd_g3d>;
++			#cooling-cells = <2>;
++			status = "disabled";
++		};
++
++		pd_g3d: power-domain@11c840a0 {
++			compatible = "samsung,exynos7885-g3d-pd";
++			reg = <0x11c840a0 0x20>;
++			#power-domain-cells = <0>;
++			status = "disabled";
++		};
++
+ 		cmu_core: clock-controller@12000000 {
+ 			compatible = "samsung,exynos7885-cmu-core";
+ 			reg = <0x12000000 0x8000>;
+diff --git a/include/dt-bindings/clock/exynos7885.h b/include/dt-bindings/clock/exynos7885.h
+--- a/include/dt-bindings/clock/exynos7885.h
++++ b/include/dt-bindings/clock/exynos7885.h
+@@ -71,6 +71,8 @@
+ #define CLK_GOUT_FSYS_USB30DRD		60
+ #define CLK_MOUT_SHARED0_PLL		61
+ #define CLK_MOUT_SHARED1_PLL		62
++#define CLK_GOUT_G3D_SWITCH		67
++#define CLK_DOUT_G3D_SWITCH		68
+ 
+ /* CMU_CORE */
+ #define CLK_MOUT_CORE_BUS_USER			1
+@@ -157,4 +159,11 @@
+ #define CLK_FSYS_USB30DRD_BUS_CLK_EARLY		18
+ #define CLK_FSYS_USB30DRD_REF_CLK		19
+ 
++/* CMU_G3D */
++#define CLK_FOUT_G3D_PLL			1
++#define CLK_MOUT_G3D_PLL			2
++#define CLK_MOUT_G3D_SWITCH_USER		3
++#define CLK_MOUT_G3D_BUSD			4
++#define CLK_DOUT_G3D_BUSP			5
++
+ #endif /* _DT_BINDINGS_CLOCK_EXYNOS_7885_H */

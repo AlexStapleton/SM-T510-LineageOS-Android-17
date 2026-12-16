@@ -1,0 +1,43 @@
+diff --git a/mali_kbase_fence.c b/mali_kbase_fence.c
+--- a/mali_kbase_fence.c
++++ b/mali_kbase_fence.c
+@@ -60,6 +60,7 @@
+ 	return true;
+ }
+ 
++#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 18, 0)
+ static void
+ #if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 10, 0))
+ kbase_fence_fence_value_str(struct fence *fence, char *str, int size)
+@@ -73,6 +74,7 @@
+ 	snprintf(str, size, "%llu", fence->seqno);
+ #endif
+ }
++#endif
+ 
+ #if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 10, 0))
+ const struct fence_ops kbase_fence_ops = {
+@@ -84,7 +86,9 @@
+ 	.get_driver_name = kbase_fence_get_driver_name,
+ 	.get_timeline_name = kbase_fence_get_timeline_name,
+ 	.enable_signaling = kbase_fence_enable_signaling,
+-	.fence_value_str = kbase_fence_fence_value_str
++#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 18, 0)
++	.fence_value_str = kbase_fence_fence_value_str,
++#endif
+ };
+ 
+ 
+diff --git a/mali_kbase_kinstr_jm.c b/mali_kbase_kinstr_jm.c
+--- a/mali_kbase_kinstr_jm.c
++++ b/mali_kbase_kinstr_jm.c
+@@ -654,7 +654,9 @@
+ /* The file operations virtual function table */
+ static const struct file_operations file_operations = {
+ 	.owner = THIS_MODULE,
++#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 18, 0)
+ 	.llseek = no_llseek,
++#endif
+ 	.read = reader_read,
+ 	.poll = reader_poll,
+ 	.release = reader_release

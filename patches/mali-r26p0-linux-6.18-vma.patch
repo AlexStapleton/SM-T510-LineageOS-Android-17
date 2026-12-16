@@ -1,0 +1,71 @@
+diff --git a/thirdparty/mali_kbase_mmap.c b/thirdparty/mali_kbase_mmap.c
+--- a/thirdparty/mali_kbase_mmap.c
++++ b/thirdparty/mali_kbase_mmap.c
+@@ -39,6 +39,58 @@
+  */
+ 
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++/* Use the kernel's top-down gap search so stack guard gaps and the
++ * current VMA representation are handled by the MM subsystem.
++ */
++static unsigned long kbase_unmapped_area_topdown(struct vm_unmapped_area_info *info,
++		bool is_shader_code, bool is_same_4gb_page)
++{
++	struct vm_unmapped_area_info search = *info;
++	const u64 boundary_mask = U32_MAX;
++
++	search.flags |= VM_UNMAPPED_AREA_TOPDOWN;
++	search.start_gap = 0;
++
++	if (!search.length || !PAGE_ALIGNED(search.length))
++		return -ENOMEM;
++
++	if (is_shader_code &&
++	    (search.align_mask & boundary_mask) == boundary_mask &&
++	    (!(search.align_offset & boundary_mask) ||
++	     !((search.align_offset + search.length) & boundary_mask)))
++		return -ENOMEM;
++
++	if (!is_shader_code && is_same_4gb_page &&
++	    search.length > boundary_mask + 1)
++		return -ENOMEM;
++
++	while (search.high_limit > search.low_limit &&
++	       search.length <= search.high_limit - search.low_limit) {
++		unsigned long addr = vm_unmapped_area(&search);
++		unsigned long end;
++
++		if (IS_ERR_VALUE(addr))
++			return addr;
++		end = addr + search.length;
++
++		if (is_shader_code) {
++			if ((addr & boundary_mask) && (end & boundary_mask))
++				return addr;
++			/* Exclude this page-aligned candidate on the retry. */
++			search.high_limit = end - PAGE_SIZE;
++		} else if (is_same_4gb_page &&
++			   ((addr ^ (end - 1)) & ~boundary_mask)) {
++			/* Retry below the boundary that this mapping crosses. */
++			search.high_limit = (end - 1) & ~boundary_mask;
++		} else {
++			return addr;
++		}
++	}
++
++	return -ENOMEM;
++}
++#else
+ /**
+  * align_and_check() - Align the specified pointer to the provided alignment and
+  *                     check that it is still in range.
+@@ -249,6 +301,8 @@
+ }
+ 
+ 
++#endif
++
+ /* This function is based on Linux kernel's arch_get_unmapped_area, but
+  * simplified slightly. Modifications come from the fact that some values
+  * about the memory area are known in advance.

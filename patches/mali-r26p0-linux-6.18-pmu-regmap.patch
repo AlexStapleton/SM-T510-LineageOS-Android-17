@@ -1,0 +1,70 @@
+diff --git a/platform/exynos/gpu_control.c b/platform/exynos/gpu_control.c
+index 706cd2b..fa42f71 100644
+--- a/platform/exynos/gpu_control.c
++++ b/platform/exynos/gpu_control.c
+@@ -30,8 +30,13 @@
+ #include <soc/samsung/exynos-pd.h>
+ #endif
+ #ifdef CONFIG_EXYNOS_PMU
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++#include <linux/regmap.h>
++#include <linux/soc/samsung/exynos-pmu.h>
++#else
+ #include <soc/samsung/exynos-pmu.h>
+ #endif
++#endif
+ #ifdef CONFIG_CAL_IF
+ #include <soc/samsung/cal-if.h>
+ #endif
+@@ -80,12 +85,35 @@ int gpu_register_dump(void)
+ 	return 0;
+ }
+ 
++static int gpu_pmu_write(unsigned int reg, unsigned int value)
++{
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	struct regmap *pmu = exynos_get_pmu_regmap();
++
++	if (IS_ERR(pmu))
++		return PTR_ERR(pmu);
++
++	return regmap_write(pmu, reg, value);
++#else
++	exynos_pmu_write(reg, value);
++	return 0;
++#endif
++}
++
+ int gpu_is_power_on(void)
+ {
+ 	unsigned int val = 0;
+ 
+ #ifdef CONFIG_EXYNOS_PMU
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	struct regmap *pmu = exynos_get_pmu_regmap();
++
++	if (IS_ERR(pmu) || !LOCAL_PWR_CFG ||
++	    regmap_read(pmu, EXYNOS_PMU_G3D_STATUS, &val))
++		return 0;
++#else
+ 	exynos_pmu_read(EXYNOS_PMU_G3D_STATUS, &val);
++#endif
+ #else
+ 	val = 0xf;
+ #endif
+@@ -511,9 +539,12 @@ int gpu_control_enable_customization(struct kbase_device *kbdev)
+ 		/* inter frame power off */
+ 		if (platform->gpu_set_pmu_duration_reg &&
+ 				platform->gpu_set_pmu_duration_val)
+-			exynos_pmu_write(platform->gpu_set_pmu_duration_reg, platform->gpu_set_pmu_duration_val);
+-		gpu_inter_frame_power_off(platform);
+-		platform->inter_frame_pm_is_poweron = false;
++			ret = gpu_pmu_write(platform->gpu_set_pmu_duration_reg,
++					    platform->gpu_set_pmu_duration_val);
++		if (!ret) {
++			gpu_inter_frame_power_off(platform);
++			platform->inter_frame_pm_is_poweron = false;
++		}
+ 	}
+ 	mutex_unlock(&platform->gpu_clock_lock);
+ #endif /* CONFIG_REGULATOR */

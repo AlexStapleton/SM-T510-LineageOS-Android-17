@@ -1,0 +1,49 @@
+diff --git a/init/Android.bp b/init/Android.bp
+--- a/init/Android.bp
++++ b/init/Android.bp
+@@ -563,6 +563,29 @@ cc_binary {
+     ],
+ }
+ 
++// Static Android first stage for the SM-T510 system-as-root boot path.
++cc_binary {
++    name: "gta3xlwifi_first_stage_init",
++    stem: "gta3xlwifi_first_stage_init",
++    ramdisk: false,
++    install_in_root: false,
++    defaults: ["init_first_stage_defaults"],
++    srcs: [
++        "first_stage_mount_android.cpp",
++        "snapuserd_transition.cpp",
++    ],
++    static_libs: [
++        "libgsi",
++        "liblp",
++        "liblz4",
++        "libprotobuf-cpp-lite",
++        "libsnapshot_cow",
++        "libsnapshot_init",
++        "libzstd",
++        "update_metadata-protos",
++    ],
++}
++
+ cc_binary {
+     name: "init_first_stage.microdroid",
+     defaults: [
+diff --git a/rootdir/create_root_structure.mk b/rootdir/create_root_structure.mk
+--- a/rootdir/create_root_structure.mk
++++ b/rootdir/create_root_structure.mk
+@@ -147,7 +147,12 @@ endif
+ 
+ # The init symlink must be a post install command of a file that is to TARGET_ROOT_OUT.
+ # Since init.environ.rc is required for init and satisfies that requirement, we hijack it to create the symlink.
++ifeq ($(TARGET_PRODUCT),lineage_gta3xlwifi_mainline)
++LOCAL_REQUIRED_MODULES += gta3xlwifi_first_stage_init
++LOCAL_POST_INSTALL_CMD += ; ln -sf /system/bin/gta3xlwifi_first_stage_init $(TARGET_ROOT_OUT)/init
++else
+ LOCAL_POST_INSTALL_CMD += ; ln -sf /system/bin/init $(TARGET_ROOT_OUT)/init
++endif
+ ALL_ROOTDIR_SYMLINKS += $(TARGET_ROOT_OUT)/init
+ 
+ ALL_DEFAULT_INSTALLED_MODULES += $(ALL_ROOTDIR_SYMLINKS)

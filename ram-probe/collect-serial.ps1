@@ -17,12 +17,19 @@ param(
     [switch]$PolicyConsole,
     [switch]$RealInitDomain,
     [switch]$AndroidServices,
+    [switch]$AndroidHealth,
+    [switch]$CameraInput,
+    [switch]$DrmPattern,
     [switch]$TrustonicProbe,
-    [ValidateRange(30, 300)][int]$TimeoutSeconds = 300
+    [switch]$KbaseProbe,
+    [ValidateRange(30, 1100)][int]$TimeoutSeconds = 300
 )
 
 $ErrorActionPreference = 'Stop'
 if ($TrustonicProbe -and !$AndroidServices) { throw 'The Trustonic probe requires AndroidServices mode' }
+if ($AndroidHealth -and !$AndroidServices) { throw 'The Android health probe requires AndroidServices mode' }
+if ($CameraInput -and !$AndroidServices) { throw 'The camera and input inventory requires AndroidServices mode' }
+if ($KbaseProbe -and $AndroidServices) { throw 'Run the Mali inventory separately from Android startup' }
 Add-Type -AssemblyName System.IO.Ports
 $portLog = Join-Path $RunDirectory 'usb-port-observations.log'
 $serialLog = Join-Path $RunDirectory 'probe-serial.log'
@@ -201,6 +208,15 @@ echo "=== persistent mounts ==="; grep -E '(/dev/mmcblk0p(25|26|33)| /android-fi
 '@
         $command = ($command -replace '\r?\n\s*', ' ') + ' '
     }
+    if ($CameraInput) {
+        $command = 'echo "=== Kernel input, panel and camera inventory ==="; cat /proc/bus/input/devices; ls -l /sys/class/input /sys/class/drm /sys/class/graphics /sys/class/backlight /sys/class/camera /sys/class/video4linux /sys/class/media /dev/fb* /dev/video* /dev/media* /dev/v4l-subdev*; for item in name virtual_size stride bits_per_pixel; do path="/sys/class/graphics/fb0/$item"; if test -r "$path"; then printf "fb0 %s=" "$item"; cat "$path"; fi; done' + "`r" + $command
+    }
+    if ($AndroidHealth) {
+        $command = 'printf "SMT510_PSI: "; cat /proc/pressure/memory; ' + $command
+    }
+    if ($DrmPattern) {
+        $command = 'echo "SMT510_DRM_PATTERN: starting"; /bin/drm-pattern; printf "SMT510_DRM_PATTERN: status=%s\n" "$?"' + "`r" + $command
+    }
     if ($TrustonicProbe) {
         $androidCommand = $command + 'printf "%s%s\n" PROBE_ COMPLETE'
         $bind = @'
@@ -214,6 +230,19 @@ else false; fi
         $bind = $bind -replace '\r?\n\s*', ' '
         $command = 'if ( ' + $bind + ' ); then printf "%s%s\n" SMT510_TRUSTONIC_ READY; ' +
             'else echo "SMT510_TRUSTONIC_PROBE: real device probe failed"; dmesg | grep -Ei "mobicore|trustonic|tee:|fastcall" | tail -50; printf "%s%s\n" PROBE_ COMPLETE; fi'
+    }
+    if ($KbaseProbe) {
+        $command = @'
+echo "=== Mali device inventory ===";
+ls -l /dev/mali* /sys/bus/platform/devices/11500000.gpu/driver /sys/bus/platform/devices/11400000.clock-controller/driver;
+d=/tmp/kbase-debug; mkdir -p "$d";
+if mount -t debugfs -o ro debugfs "$d"; then
+echo "=== Deferred probes ==="; cat "$d/devices_deferred";
+echo "=== G3D clocks ==="; grep -i g3d "$d/clk/clk_summary";
+umount "$d"; fi; rmdir "$d";
+echo "=== G3D kernel messages ==="; dmesg | grep -Ei '11500000|11400000|11c840a0|mali|g3d' | tail -45;
+'@
+        $command = ($command -replace '\r?\n\s*', ' ') + ' '
     }
     if ($AndroidPolicyInventory) {
         $command = @'
@@ -248,10 +277,10 @@ umount /probe-pstore; fi;
     if ($ChargerStatus -eq 'Rearm') {
         $command = 'drv=/sys/bus/i2c/drivers/s2mu005-t510-inhibit; if test "$(uname -r)" = 6.18.66-t510-charger-inhibit && test -L "$drv/1-003d"; then echo 1-003d > "$drv/unbind" && echo 1-003d > "$drv/bind" && /bin/charger-snapshot; else echo "Unexpected charger diagnostic binding"; fi; '
     }
-    if (!$AndroidServices -and !$RealInitDomain -and !$PolicyConsole -and !$AndroidPolicyPreviousBoot -and !$AndroidPolicyInventory -and !$AndroidInitCheck -and !$AndroidRootCheck -and !$WakeSnapshot -and $IdleCpu -lt 0 -and $ChargerStatus -notin @('RearmEdge', 'StartEdgeTrace', 'ReadEdgeTrace',
+    if (!$KbaseProbe -and !$AndroidServices -and !$RealInitDomain -and !$PolicyConsole -and !$AndroidPolicyPreviousBoot -and !$AndroidPolicyInventory -and !$AndroidInitCheck -and !$AndroidRootCheck -and !$WakeSnapshot -and $IdleCpu -lt 0 -and $ChargerStatus -notin @('RearmEdge', 'StartEdgeTrace', 'ReadEdgeTrace',
         'StartCombinedCable', 'ReadCombinedCable', 'ReadCombinedIdle')) { $command += 'dmesg; ' }
     if (!$TrustonicProbe) { $command += 'printf "%s%s\n" PROBE_ COMPLETE' }
-    if ($TrustonicProbe) { $serial.Write("`u{3}") }
+    if ($TrustonicProbe -or $DrmPattern) { $serial.Write("`u{3}") }
     $nextHandshake = [DateTime]::UtcNow
     $sentCommand = $false
     $sentAndroid = $false
@@ -270,6 +299,7 @@ umount /probe-pstore; fi;
                 throw 'Android reported a fatal error before the init-domain marker'
             }
             if ($PolicyConsole -and $sentCommand -and $tail -match 'SMT510_POLICY_COMMIT: installed policy accepted') { return }
+            if ($AndroidHealth -and $sentCommand -and $tail -match 'SMT510_HEALTH: result=(PASS|FAIL)[^\r\n]*[\r\n]') { return }
             if ($tail -match 'PROBE_COMPLETE') {
                 if ($RecoveryAfterProbe) { $serial.Write("/bin/reboot-recovery`r") }
                 return
@@ -288,5 +318,9 @@ umount /probe-pstore; fi;
     } until ([DateTime]::UtcNow -ge $deadline)
     throw "Serial probe did not complete within $TimeoutSeconds seconds"
 } finally {
-    $serial.Dispose()
+    try { $serial.Dispose() }
+    catch [System.IO.IOException] {
+        '{0:o} Error closing serial port after disconnect: {1}' -f [DateTime]::UtcNow, $_.Exception.Message |
+            Add-Content -LiteralPath $portLog
+    }
 }

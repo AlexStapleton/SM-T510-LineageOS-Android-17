@@ -1,0 +1,255 @@
+diff --git a/drivers/dma-buf/dma-heap.c b/drivers/dma-buf/dma-heap.c
+--- a/drivers/dma-buf/dma-heap.c
++++ b/drivers/dma-buf/dma-heap.c
+@@ -13,12 +13,16 @@
+ #include <linux/err.h>
+ #include <linux/export.h>
+ #include <linux/list.h>
++#include <linux/miscdevice.h>
+ #include <linux/nospec.h>
++#include <linux/of.h>
+ #include <linux/syscalls.h>
+ #include <linux/uaccess.h>
+ #include <linux/xarray.h>
+ #include <uapi/linux/dma-heap.h>
+ 
++#include "smt510-ion.h"
++
+ #define DEVNAME "dma_heap"
+ 
+ #define NUM_HEAP_MINORS 128
+@@ -335,3 +331,155 @@
+ 	return 0;
+ }
+ subsys_initcall(dma_heap_init);
++
++/* Samsung's fd-returning ION ABI uses the same layouts on 32 and 64 bits. */
++struct smt510_ion_allocation {
++	__u64 len;
++	__u32 heap_mask;
++	__u32 flags;
++	__u32 fd;
++	__u32 reserved;
++};
++
++struct smt510_ion_query {
++	__u32 count;
++	__u32 reserved0;
++	__u64 heaps;
++	__u32 reserved1;
++	__u32 reserved2;
++};
++
++struct smt510_ion_heap_info {
++	char name[32];
++	__u32 type;
++	__u32 id;
++	__u32 reserved[3];
++};
++
++#define SMT510_ION_ALLOC		_IOWR('I', 0, struct smt510_ion_allocation)
++#define SMT510_ION_HEAP_QUERY	_IOWR('I', 8, struct smt510_ion_query)
++#define SMT510_ION_SYSTEM_MASK	1U
++#define SMT510_ION_CACHED	1U
++#define SMT510_ION_CACHED_NEEDS_SYNC	2U
++#define SMT510_ION_SYNC_FORCE	32U
++#define SMT510_ION_MAY_HWRENDER	64U
++
++static_assert(SMT510_ION_ALLOC == 0xc0184900);
++static_assert(SMT510_ION_HEAP_QUERY == 0xc0184908);
++static_assert(sizeof(struct smt510_ion_heap_info) == 52);
++
++static struct dma_heap *smt510_ion_system_heap(void)
++{
++	struct dma_heap *heap;
++
++	mutex_lock(&heap_list_lock);
++	list_for_each_entry(heap, &heap_list, list) {
++		if (!strcmp(heap->name, "system")) {
++			mutex_unlock(&heap_list_lock);
++			/* Registered heaps have kernel lifetime. */
++			return heap;
++		}
++	}
++	mutex_unlock(&heap_list_lock);
++	return NULL;
++}
++
++static long smt510_ion_query(void __user *arg)
++{
++	const struct smt510_ion_heap_info info = { .name = "ion_system_heap" };
++	struct smt510_ion_query query;
++
++	if (copy_from_user(&query, arg, sizeof(query)))
++		return -EFAULT;
++	if (query.reserved0 || query.reserved1 || query.reserved2)
++		return -EINVAL;
++	if (query.heaps && query.count &&
++	    copy_to_user(u64_to_user_ptr(query.heaps), &info, sizeof(info)))
++		return -EFAULT;
++	query.count = 1;
++	return copy_to_user(arg, &query, sizeof(query)) ? -EFAULT : 0;
++}
++
++static long smt510_ion_alloc(struct dma_heap *heap, void __user *arg)
++{
++	const u32 valid_flags = SMT510_ION_CACHED | SMT510_ION_CACHED_NEEDS_SYNC |
++				SMT510_ION_SYNC_FORCE | SMT510_ION_MAY_HWRENDER;
++	const u32 fd_flags = O_RDWR | O_CLOEXEC;
++	struct smt510_ion_allocation request;
++	struct dma_buf *dmabuf;
++	u64 heap_flags = 0;
++	int fd;
++
++	if (copy_from_user(&request, arg, sizeof(request)))
++		return -EFAULT;
++	if (!request.len || request.len > SIZE_MAX - (PAGE_SIZE - 1) ||
++	    request.fd || request.reserved)
++		return -EINVAL;
++	if (request.heap_mask != SMT510_ION_SYSTEM_MASK ||
++	    (request.flags & ~valid_flags))
++		return -EOPNOTSUPP;
++
++	if (!(request.flags & SMT510_ION_CACHED))
++		heap_flags |= SMT510_SYSTEM_HEAP_UNCACHED;
++	if (request.flags & SMT510_ION_SYNC_FORCE)
++		heap_flags |= SMT510_SYSTEM_HEAP_CLEAN;
++	dmabuf = heap->ops->allocate(heap, PAGE_ALIGN((size_t)request.len),
++				     fd_flags, heap_flags);
++	if (IS_ERR(dmabuf))
++		return PTR_ERR(dmabuf);
++
++	fd = get_unused_fd_flags(fd_flags);
++	if (fd < 0) {
++		dma_buf_put(dmabuf);
++		return fd;
++	}
++	request.fd = fd;
++	if (copy_to_user(arg, &request, sizeof(request))) {
++		put_unused_fd(fd);
++		dma_buf_put(dmabuf);
++		return -EFAULT;
++	}
++	dma_buf_fd_install(dmabuf, fd);
++	pr_info_once("SMT510_ION: allocated %llu bytes through system DMA-BUF heap, flags=%#x\n",
++		     request.len, request.flags);
++	return 0;
++}
++
++static long smt510_ion_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	struct dma_heap *heap;
++
++	/* ENOTTY for the old FREE ioctl selects the vendor's handleless ABI. */
++	if (cmd != SMT510_ION_HEAP_QUERY && cmd != SMT510_ION_ALLOC)
++		return -ENOTTY;
++	heap = smt510_ion_system_heap();
++	if (!heap)
++		return -ENODEV;
++	if (cmd == SMT510_ION_HEAP_QUERY)
++		return smt510_ion_query((void __user *)arg);
++	return smt510_ion_alloc(heap, (void __user *)arg);
++}
++
++static const struct file_operations smt510_ion_fops = {
++	.owner = THIS_MODULE,
++	.unlocked_ioctl = smt510_ion_ioctl,
++#ifdef CONFIG_COMPAT
++	.compat_ioctl = compat_ptr_ioctl,
++#endif
++};
++
++static struct miscdevice smt510_ion_device = {
++	.minor = MISC_DYNAMIC_MINOR,
++	.name = "ion",
++	.fops = &smt510_ion_fops,
++};
++
++static int __init smt510_ion_init(void)
++{
++	if (!IS_ENABLED(CONFIG_ARM64) ||
++	    !IS_ENABLED(CONFIG_DMABUF_HEAPS_SYSTEM) ||
++	    !of_machine_is_compatible("samsung,t510"))
++		return 0;
++	return misc_register(&smt510_ion_device);
++}
++late_initcall(smt510_ion_init);
+diff --git a/drivers/dma-buf/heaps/system_heap.c b/drivers/dma-buf/heaps/system_heap.c
+--- a/drivers/dma-buf/heaps/system_heap.c
++++ b/drivers/dma-buf/heaps/system_heap.c
+@@ -13,6 +13,7 @@
+ #include <linux/dma-buf.h>
+ #include <linux/dma-mapping.h>
+ #include <linux/dma-heap.h>
++#include <linux/dma-map-ops.h>
+ #include <linux/err.h>
+ #include <linux/highmem.h>
+ #include <linux/mm.h>
+@@ -22,12 +21,15 @@
+ #include <linux/slab.h>
+ #include <linux/vmalloc.h>
+ 
++#include "../smt510-ion.h"
++
+ struct system_heap_buffer {
+ 	struct dma_heap *heap;
+ 	struct list_head attachments;
+ 	struct mutex lock;
+ 	unsigned long len;
+ 	struct sg_table sg_table;
++	bool uncached;
+ 	int vmap_cnt;
+ 	void *vaddr;
+ };
+@@ -193,6 +189,9 @@
+ 	struct sg_page_iter piter;
+ 	int ret;
+ 
++	if (buffer->uncached)
++		vma->vm_page_prot = pgprot_writecombine(vma->vm_page_prot);
++
+ 	for_each_sgtable_page(table, &piter, vma->vm_pgoff) {
+ 		struct page *page = sg_page_iter_page(&piter);
+ 
+@@ -227,7 +220,8 @@
+ 		*tmp++ = sg_page_iter_page(&piter);
+ 	}
+ 
+-	vaddr = vmap(pages, npages, VM_MAP, PAGE_KERNEL);
++	vaddr = vmap(pages, npages, VM_MAP,
++		     buffer->uncached ? pgprot_writecombine(PAGE_KERNEL) : PAGE_KERNEL);
+ 	vfree(pages);
+ 
+ 	if (!vaddr)
+@@ -352,6 +344,7 @@
+ 	mutex_init(&buffer->lock);
+ 	buffer->heap = heap;
+ 	buffer->len = len;
++	buffer->uncached = heap_flags & SMT510_SYSTEM_HEAP_UNCACHED;
+ 
+ 	INIT_LIST_HEAD(&pages);
+ 	i = 0;
+@@ -382,6 +373,9 @@
+ 
+ 	sg = table->sgl;
+ 	list_for_each_entry_safe(page, tmp_page, &pages, lru) {
++		/* Cacheable zeroing precedes use through a write-combined mapping. */
++		if (buffer->uncached || (heap_flags & SMT510_SYSTEM_HEAP_CLEAN))
++			arch_sync_dma_for_device(page_to_phys(page), page_size(page), DMA_BIDIRECTIONAL);
+ 		sg_set_page(sg, page, page_size(page), 0);
+ 		sg = sg_next(sg);
+ 		list_del(&page->lru);
+diff --git a/drivers/dma-buf/smt510-ion.h b/drivers/dma-buf/smt510-ion.h
+new file mode 100644
+--- /dev/null
++++ b/drivers/dma-buf/smt510-ion.h
+@@ -0,0 +1,9 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef _SMT510_ION_HEAP_H
++#define _SMT510_ION_HEAP_H
++
++/* Private allocation flags, never accepted by the DMA-HEAP userspace ioctl. */
++#define SMT510_SYSTEM_HEAP_UNCACHED	(1ULL << 0)
++#define SMT510_SYSTEM_HEAP_CLEAN	(1ULL << 1)
++
++#endif

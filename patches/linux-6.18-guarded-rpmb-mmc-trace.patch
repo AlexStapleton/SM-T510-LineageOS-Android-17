@@ -1,0 +1,29 @@
+diff --git a/drivers/mmc/core/block.c b/drivers/mmc/core/block.c
+--- a/drivers/mmc/core/block.c
++++ b/drivers/mmc/core/block.c
+@@ -2914,20 +2914,25 @@ static int mmc_route_rpmb_frames(struct device *dev, u8 *req,
+ 		/* Read response frame */
+ 		set_idata(idata[1], MMC_READ_MULTIPLE_BLOCK, 0, resp, resp_len);
+ 	}
+ 
++	dev_info_ratelimited(dev, "RPMB MMC allocating request type %u\n", req_type);
+ 	rq = blk_mq_alloc_request(md->queue.queue, REQ_OP_DRV_OUT, 0);
+ 	if (IS_ERR(rq)) {
+ 		ret = PTR_ERR(rq);
++		dev_info_ratelimited(dev, "RPMB MMC request allocation returned %d\n", ret);
+ 		goto out;
+ 	}
+ 
+ 	mq_rq = req_to_mmc_queue_req(rq);
+ 	mq_rq->drv_op = MMC_DRV_OP_IOCTL_RPMB;
+ 	mq_rq->drv_op_result = -EIO;
+ 	mq_rq->drv_op_data = idata;
+ 	mq_rq->ioc_count = cmd_count;
++	dev_info_ratelimited(dev, "RPMB MMC executing request with %u commands\n",
++			     cmd_count);
+ 	blk_execute_rq(rq, false);
+ 	ret = req_to_mmc_queue_req(rq)->drv_op_result;
++	dev_info_ratelimited(dev, "RPMB MMC request completed with %d\n", ret);
+ 
+ 	blk_mq_free_request(rq);
+ 

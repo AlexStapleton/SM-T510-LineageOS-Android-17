@@ -1,0 +1,155 @@
+diff --git a/drivers/power/supply/s2mu005_fg.c b/drivers/power/supply/s2mu005_fg.c
+--- a/drivers/power/supply/s2mu005_fg.c
++++ b/drivers/power/supply/s2mu005_fg.c
+@@ -8,6 +8,7 @@
+  */
+ 
+ #include <linux/i2c.h>
++#include <linux/iio/consumer.h>
+ #include <linux/irq.h>
+ #include <linux/power_supply.h>
+ #include <linux/regmap.h>
+@@ -20,6 +21,7 @@
+ 	struct device *dev;
+ 	struct regmap *regmap;
+ 	struct power_supply *psy;
++	struct iio_channel *pack;
+ };
+ 
+ static const struct regmap_config s2mu005_fg_regmap_config = {
+@@ -79,7 +81,72 @@
+ 	return 0;
+ }
+ 
++/* GTA3XL pack thermistor, Samsung table in tenths of a degree C. */
++static int t510_pack_temp(int raw, int *temp)
++{
++	static const struct { int adc, decic; } lut[] = {
++		{ 305, 900 },
++		{ 353, 850 },
++		{ 411, 800 },
++		{ 481, 750 },
++		{ 565, 700 },
++		{ 670, 650 },
++		{ 775, 600 },
++		{ 899, 550 },
++		{ 1052, 500 },
++		{ 1079, 480 },
++		{ 1220, 450 },
++		{ 1359, 410 },
++		{ 1401, 400 },
++		{ 1446, 390 },
++		{ 1468, 380 },
++		{ 1488, 370 },
++		{ 1508, 360 },
++		{ 1533, 350 },
++		{ 1563, 340 },
++		{ 1596, 330 },
++		{ 1644, 320 },
++		{ 1700, 310 },
++		{ 1822, 300 },
++		{ 2056, 250 },
++		{ 2289, 200 },
++		{ 2416, 170 },
++		{ 2518, 150 },
++		{ 2656, 120 },
++		{ 2742, 100 },
++		{ 2873, 70 },
++		{ 2964, 50 },
++		{ 3091, 20 },
++		{ 3166, 0 },
++		{ 3205, -10 },
++		{ 3239, -20 },
++		{ 3275, -30 },
++		{ 3309, -40 },
++		{ 3342, -50 },
++		{ 3492, -100 },
++		{ 3615, -150 },
++		{ 3717, -200 }
++	};
++	unsigned int i;
++
++	if (raw < lut[0].adc)
++		return -ENODATA;
++	for (i = 1; i < ARRAY_SIZE(lut); i++) {
++		int span = lut[i].adc - lut[i - 1].adc;
++		int drop = lut[i - 1].decic - lut[i].decic;
++
++		if (raw > lut[i].adc)
++			continue;
++		*temp = lut[i - 1].decic -
++			DIV_ROUND_CLOSEST(drop * (raw - lut[i - 1].adc), span);
++		return 0;
++	}
++	return -ENODATA;
++}
++
+ static const enum power_supply_property s2mu005_fg_properties[] = {
++	POWER_SUPPLY_PROP_TEMP,
++	POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,
+ 	POWER_SUPPLY_PROP_PRESENT,
+ 	POWER_SUPPLY_PROP_STATUS,
+ 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
+@@ -93,8 +160,24 @@
+ {
+ 	struct s2mu005_fg *fg = power_supply_get_drvdata(psy);
+ 	int ret = 0;
++	int raw;
++	u32 design;
+ 
+ 	switch (psp) {
++	case POWER_SUPPLY_PROP_TEMP:
++		if (!fg->pack)
++			return -ENODATA;
++		ret = iio_read_channel_raw(fg->pack, &raw);
++		if (ret < 0)
++			return ret;
++		return t510_pack_temp(raw, &val->intval);
++	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
++		ret = device_property_read_u32(fg->dev, "charge-full-design-microamp-hours",
++						&design);
++		if (ret)
++			return -ENODATA;
++		val->intval = design;
++		return 0;
+ 	case POWER_SUPPLY_PROP_PRESENT:
+ 		ret = s2mu005_fg_get_voltage(fg, &val->intval);
+ 		if (!ret)
+@@ -146,6 +229,13 @@
+ 		return PTR_ERR(fg->regmap);
+ 
+ 	fg->dev = &client->dev;
++	fg->pack = devm_iio_channel_get(fg->dev, "pack");
++	if (IS_ERR(fg->pack)) {
++		if (PTR_ERR(fg->pack) == -EPROBE_DEFER)
++			return -EPROBE_DEFER;
++		dev_warn(fg->dev, "pack temperature unavailable\n");
++		fg->pack = NULL;
++	}
+ 
+ 	psy_cfg.drv_data = fg;
+ 	psy_cfg.fwnode = dev_fwnode(fg->dev);
+diff --git a/arch/arm64/boot/dts/exynos/exynos7904-t510-thermistor.dts b/arch/arm64/boot/dts/exynos/exynos7904-t510-thermistor.dts
+--- a/arch/arm64/boot/dts/exynos/exynos7904-t510-thermistor.dts
++++ b/arch/arm64/boot/dts/exynos/exynos7904-t510-thermistor.dts
+@@ -10,7 +10,7 @@
+ };
+ 
+ &soc {
+-	adc@120a0000 {
++	t510_adc: adc@120a0000 {
+ 		compatible = "samsung,exynos7885-adc";
+ 		reg = <0x120a0000 0x100>;
+ 		interrupts = <GIC_SPI 60 IRQ_TYPE_LEVEL_HIGH>;
+@@ -20,3 +20,11 @@
+ 		vdd-supply = <&probe_adc_supply>;
+ 	};
+ };
++
++&i2c_0 {
++	fuel-gauge@3b {
++		io-channels = <&t510_adc 1>;
++		io-channel-names = "pack";
++		charge-full-design-microamp-hours = <6000000>;
++	};
++};

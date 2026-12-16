@@ -1,0 +1,55 @@
+diff --git a/mali_kbase_core_linux.c b/mali_kbase_core_linux.c
+--- a/mali_kbase_core_linux.c
++++ b/mali_kbase_core_linux.c
+@@ -740,8 +740,10 @@
+ 	}
+ 
+ 	filp->private_data = kfile;
++#ifndef FOP_UNSIGNED_OFFSET
+ 	filp->f_mode |= FMODE_UNSIGNED_OFFSET;
++#endif
+ 
+ 	return 0;
+ 
+  out:
+@@ -1904,6 +1906,9 @@
+ }
+ 
+ static const struct file_operations kbase_fops = {
++#ifdef FOP_UNSIGNED_OFFSET
++	.fop_flags = FOP_UNSIGNED_OFFSET,
++#endif
+ 	.owner = THIS_MODULE,
+ 	.open = kbase_open,
+ 	.release = kbase_release,
+@@ -4381,19 +4386,30 @@
+ 	sysfs_remove_group(&kbdev->dev->kobj, &kbase_attr_group);
+ 	put_device(kbdev->dev);
+ }
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++static void kbase_platform_device_remove(struct platform_device *pdev)
++#else
+ static int kbase_platform_device_remove(struct platform_device *pdev)
++#endif
+ {
+ 	struct kbase_device *kbdev = to_kbase_device(&pdev->dev);
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 18, 0)
++	if (!kbdev)
++		return;
++#else
+ 	if (!kbdev)
+ 		return -ENODEV;
++#endif
+ 
+ 	kbase_device_term(kbdev);
+ 	dev_set_drvdata(kbdev->dev, NULL);
+ 	kbase_device_free(kbdev);
+ 
++#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 18, 0)
+ 	return 0;
++#endif
+ }
+ 
+ void kbase_backend_devfreq_term(struct kbase_device *kbdev)

@@ -1,0 +1,72 @@
+diff --git a/arch/arm64/boot/dts/exynos/exynos7904-t510-power.dts b/arch/arm64/boot/dts/exynos/exynos7904-t510-power.dts
+--- a/arch/arm64/boot/dts/exynos/exynos7904-t510-power.dts
++++ b/arch/arm64/boot/dts/exynos/exynos7904-t510-power.dts
+@@ -9,6 +9,18 @@
+ 		pinctrl-names = "default";
+ 		pinctrl-0 = <&probe_key_power>;
+ 
++		volume-up {
++			label = "Volume Up";
++			linux,code = <KEY_VOLUMEUP>;
++			gpios = <&gpa1 5 GPIO_ACTIVE_LOW>;
++		};
++
++		volume-down {
++			label = "Volume Down";
++			linux,code = <KEY_VOLUMEDOWN>;
++			gpios = <&gpa1 6 GPIO_ACTIVE_LOW>;
++		};
++
+ 		power-key {
+ 			label = "Power";
+ 			linux,code = <KEY_POWER>;
+@@ -50,7 +62,7 @@
+ 
+ &pinctrl_alive {
+ 	probe_key_power: key-power-pins {
+-		samsung,pins = "gpa1-7";
++		samsung,pins = "gpa1-7", "gpa1-5", "gpa1-6";
+ 		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+ 		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+ 		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
+diff --git a/drivers/power/supply/s2mu005_fg.c b/drivers/power/supply/s2mu005_fg.c
+--- a/drivers/power/supply/s2mu005_fg.c
++++ b/drivers/power/supply/s2mu005_fg.c
+@@ -80,6 +80,8 @@
+ }
+ 
+ static const enum power_supply_property s2mu005_fg_properties[] = {
++	POWER_SUPPLY_PROP_PRESENT,
++	POWER_SUPPLY_PROP_STATUS,
+ 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
+ 	POWER_SUPPLY_PROP_CURRENT_NOW,
+ 	POWER_SUPPLY_PROP_CAPACITY,
+@@ -93,6 +95,19 @@
+ 	int ret = 0;
+ 
+ 	switch (psp) {
++	case POWER_SUPPLY_PROP_PRESENT:
++		ret = s2mu005_fg_get_voltage(fg, &val->intval);
++		if (!ret)
++			val->intval = val->intval > 0;
++		break;
++	case POWER_SUPPLY_PROP_STATUS:
++		/* Report net battery current, never infer cable state or full charge. */
++		ret = s2mu005_fg_get_current(fg, &val->intval);
++		if (!ret)
++			val->intval = val->intval > 0 ? POWER_SUPPLY_STATUS_CHARGING :
++				val->intval < 0 ? POWER_SUPPLY_STATUS_DISCHARGING :
++				POWER_SUPPLY_STATUS_UNKNOWN;
++		break;
+ 	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
+ 		ret = s2mu005_fg_get_voltage(fg, &val->intval);
+ 		break;
+@@ -110,7 +125,7 @@
+ }
+ 
+ static const struct power_supply_desc s2mu005_fg_desc = {
+-	.name = "s2mu005-fg",
++	.name = "battery",
+ 	.type = POWER_SUPPLY_TYPE_BATTERY,
+ 	.properties = s2mu005_fg_properties,
+ 	.num_properties = ARRAY_SIZE(s2mu005_fg_properties),

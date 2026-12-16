@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+  <remote name="oddhap-gta3xlwifi" fetch="https://github.com/oddhap/" />
+  <project name="android_device_samsung_gta3xlwifi"
+           path="device/samsung/gta3xlwifi"
+           remote="oddhap-gta3xlwifi"
+           revision="87313db641d21e298faf99425dca9c8fd95d83df"
+           upstream="refs/heads/lineage-24.0-arm64" />
+  <project name="android_vendor_samsung_gta3xlwifi"
+           path="vendor/samsung/gta3xlwifi"
+           remote="oddhap-gta3xlwifi"
+           revision="29e8615b2f4af1da936bd791af45cd9632c286f7"
+           upstream="refs/heads/lineage-24.0" />
+  <project name="platform/prebuilts/vndk/v30"
+           path="prebuilts/vndk/v30"
+           remote="aosp"
+           revision="b2a975dfb122d37c37af780be63a9faf8d76d143"
+           upstream="refs/tags/android-14.0.0_r75" />
+</manifest>

@@ -1,0 +1,17 @@
+diff --git a/apex/Android.bp b/apex/Android.bp
+--- a/apex/Android.bp
++++ b/apex/Android.bp
+@@ -52,6 +52,13 @@ apex_vndk {
+     system_ext_specific: true,
+ }
+ 
++apex_vndk {
++    name: "com.android.vndk.v30",
++    defaults: ["vndk-apex-defaults"],
++    vndk_version: "30",
++    system_ext_specific: true,
++}
++
+ apex_vndk {
+     name: "com.android.vndk.v31",
+     defaults: ["vndk-apex-defaults"],

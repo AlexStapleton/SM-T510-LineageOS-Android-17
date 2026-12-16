@@ -1,0 +1,283 @@
+diff --git a/Kbuild b/Kbuild
+--- a/Kbuild
++++ b/Kbuild
+@@ -181,8 +181,12 @@
+ platform_name := $(shell echo $(CONFIG_MALI_PLATFORM_THIRDPARTY_NAME))
+ MALI_PLATFORM_DIR := platform/$(platform_name)
+ ccflags-y += -I$(KBASE_PATH)/$(MALI_PLATFORM_DIR)
+-#include $(KBASE_PATH)/$(MALI_PLATFORM_DIR)/Kbuild
++ifeq ($(platform_name),devicetree)
++ccflags-y += -DMALI_T510_MAINLINE
++include $(KBASE_PATH)/$(MALI_PLATFORM_DIR)/Kbuild
++else
+ obj-$(CONFIG_MALI_MIDGARD) += platform/
++endif
+ #mali_kbase-y += $(PLATFORM_THIRDPARTY:.c=.o)
+ 
+ ifeq ($(CONFIG_MALI_DEVFREQ),y)
+diff --git a/platform/devicetree/Kbuild b/platform/devicetree/Kbuild
+--- a/platform/devicetree/Kbuild
++++ b/platform/devicetree/Kbuild
+@@ -1,9 +1,5 @@
+ #
+-<<<<<<< HEAD
+-# (C) COPYRIGHT 2012-2017 ARM Limited. All rights reserved.
+-=======
+ # (C) COPYRIGHT 2012-2017, 2020 ARM Limited. All rights reserved.
+->>>>>>> 73818f1... Mali Bifrost and Valhall Android DDK r26p0-01eac0 PREVIEW
+ #
+ # This program is free software and is provided to you under the terms of the
+ # GNU General Public License version 2 as published by the Free Software
+@@ -25,5 +21,4 @@
+ 
+ mali_kbase-y += \
+ 	$(MALI_PLATFORM_DIR)/mali_kbase_config_devicetree.o \
+-	$(MALI_PLATFORM_DIR)/mali_kbase_runtime_pm.o \
+ 	$(MALI_PLATFORM_DIR)/mali_kbase_clk_rate_trace.o
+diff --git a/mali_kbase_gpu_memory_debugfs.c b/mali_kbase_gpu_memory_debugfs.c
+--- a/mali_kbase_gpu_memory_debugfs.c
++++ b/mali_kbase_gpu_memory_debugfs.c
+@@ -23,9 +23,6 @@
+ #include <mali_kbase.h>
+ #include <device/mali_kbase_device.h>
+ 
+-/* MALI_SEC_INTEGRATION */
+-#include <gpu_integration_defs.h>
+-
+ #ifdef CONFIG_DEBUG_FS
+ /** Show callback for the @c gpu_memory debugfs file.
+  *
+diff --git a/mmu/mali_kbase_mmu.c b/mmu/mali_kbase_mmu.c
+--- a/mmu/mali_kbase_mmu.c
++++ b/mmu/mali_kbase_mmu.c
+@@ -48,9 +48,6 @@
+ #include <mali_kbase_trace_gpu_mem.h>
+ #define KBASE_MMU_PAGE_ENTRIES 512
+ 
+-/* MALI_SEC_INTEGRATION */
+-#include <gpu_control.h>
+-
+ /**
+  * kbase_mmu_flush_invalidate() - Flush and invalidate the GPU caches.
+  * @kctx: The KBase context.
+diff --git a/mali_kbase_core_linux.c b/mali_kbase_core_linux.c
+--- a/mali_kbase_core_linux.c
++++ b/mali_kbase_core_linux.c
+@@ -4018,7 +4018,7 @@
+ 	.llseek = default_llseek,
+ };
+ 
+-#ifndef MALI_SEC_INTEGRATION
++#if !defined(MALI_SEC_INTEGRATION) && !defined(MALI_T510_MAINLINE)
+ extern const struct file_operations kbasep_ktrace_debugfs_fops;
+ #endif /* MALI_SEC_INTEGRATION */
+ 
+@@ -4135,9 +4135,11 @@
+ 	kbdev->debugfs_ctx_directory = debugfs_create_dir("ctx",
+ 			kbdev->mali_debugfs_directory);
+ #else
++#ifndef MALI_T510_MAINLINE
+ 	kbdev->trace_dentry = debugfs_create_file("mali_trace", S_IRUGO,
+ 			kbdev->mali_debugfs_directory, kbdev,
+ 			&kbasep_ktrace_debugfs_fops);
++#endif
+ 
+ 	kbdev->debugfs_ctx_directory = debugfs_create_dir("mem",
+ 			kbdev->mali_debugfs_directory);
+@@ -4506,16 +4508,18 @@
+ static int kbase_device_suspend(struct device *dev)
+ {
+ 	struct kbase_device *kbdev = to_kbase_device(dev);
+-	/* MALI_SEC_INTEGRATION */
++#ifndef MALI_T510_MAINLINE
+ 	struct exynos_context *platform = NULL;
++#endif
+ 
+ 	if (!kbdev)
+ 		return -ENODEV;
+ 
+-	/* MALI_SEC_INTEGRATION */
++#ifndef MALI_T510_MAINLINE
+ 	platform = (struct exynos_context *)kbdev->platform_context;
+ 	if (!platform)
+ 		return -ENODEV;
++#endif
+ 
+ 	kbase_pm_suspend(kbdev);
+ 
+@@ -4529,7 +4533,9 @@
+ #endif
+ 
+ 	/* MALI_SEC_INTEGRATION */
++#ifndef MALI_T510_MAINLINE
+ 	KBASE_KTRACE_ADD(kbdev, KBASE_DEVICE_SUSPEND, NULL, platform->power_runtime_suspend_ret);
++#endif
+ 
+ 	return 0;
+ }
+@@ -4546,16 +4552,18 @@
+ static int kbase_device_resume(struct device *dev)
+ {
+ 	struct kbase_device *kbdev = to_kbase_device(dev);
+-	/* MALI_SEC_INTEGRATION */
++#ifndef MALI_T510_MAINLINE
+ 	struct exynos_context *platform = NULL;
++#endif
+ 
+ 	if (!kbdev)
+ 		return -ENODEV;
+ 
+-	/* MALI_SEC_INTEGRATION */
++#ifndef MALI_T510_MAINLINE
+ 	platform = (struct exynos_context *)kbdev->platform_context;
+ 	if (!platform)
+ 		return -ENODEV;
++#endif
+ 
+ 	kbase_pm_resume(kbdev);
+ 
+@@ -4572,7 +4580,9 @@
+ #endif
+ 
+ 	/* MALI_SEC_INTEGRATION */
++#ifndef MALI_T510_MAINLINE
+ 	KBASE_KTRACE_ADD(kbdev, KBASE_DEVICE_RESUME, NULL, platform->power_runtime_resume_ret);
++#endif
+ 
+ 	return 0;
+ }
+diff --git a/backend/gpu/mali_kbase_pm_driver.c b/backend/gpu/mali_kbase_pm_driver.c
+--- a/backend/gpu/mali_kbase_pm_driver.c
++++ b/backend/gpu/mali_kbase_pm_driver.c
+@@ -1591,8 +1591,10 @@
+ 	unsigned long flags;
+ 
+ 	/* MALI_SEC_INTEGRATION */
++#ifndef MALI_T510_MAINLINE
+ 	struct exynos_context *platform = NULL;
+ 	platform = (struct exynos_context *)kbdev->platform_context;
++#endif
+ 
+ 	KBASE_DEBUG_ASSERT(NULL != kbdev);
+ 	lockdep_assert_held(&kbdev->js_data.runpool_mutex);
+@@ -1612,7 +1614,9 @@
+ 	KBASE_KTRACE_ADD(kbdev, PM_GPU_ON, NULL, 0u);
+ 
+ 	/* MALI_SEC_INTEGRATION */
++#ifndef MALI_T510_MAINLINE
+ 	GPU_LOG(DVFS_INFO, LSI_RESUME_CHECK, is_resume, kbdev->pm.backend.metrics.timer_active, "resume_check\n");
++#endif
+ 
+ 	if (is_resume && kbdev->pm.backend.callback_power_resume) {
+ 		kbdev->pm.backend.callback_power_resume(kbdev);
+@@ -1646,9 +1650,11 @@
+ 	mutex_unlock(&kbdev->mmu_hw_mutex);
+ 
+ 	/* MALI_SEC_INTEGRATION */
++#ifndef MALI_T510_MAINLINE
+ 	if (platform) {
+ 		GPU_LOG(DVFS_INFO, LSI_RESUME_FREQ, kbdev->pm.backend.metrics.timer_active, platform->cur_clock, "resume_freq\n");
+ 	}
++#endif
+ 
+ 	if (kbdev->dummy_job_wa.flags &
+ 			KBASE_DUMMY_JOB_WA_FLAG_LOGICAL_SHADER_POWER) {
+diff --git a/mali_kbase_mem_profile_debugfs.c b/mali_kbase_mem_profile_debugfs.c
+--- a/mali_kbase_mem_profile_debugfs.c
++++ b/mali_kbase_mem_profile_debugfs.c
+@@ -22,7 +22,7 @@
+ 
+ #include <mali_kbase.h>
+ 
+-#ifdef CONFIG_DEBUG_FS
++#if defined(CONFIG_DEBUG_FS) && !defined(MALI_T510_MAINLINE)
+ 
+ /** Show callback for the @c mem_profile debugfs file.
+  *
+@@ -146,8 +146,14 @@
+ 	mutex_unlock(&kctx->mem_profile_lock);
+ }
+ 
+-#else /* CONFIG_DEBUG_FS */
++#else
+ 
++#ifdef CONFIG_DEBUG_FS
++void kbasep_mem_profile_debugfs_remove(struct kbase_context *kctx)
++{
++}
++#endif
++
+ int kbasep_mem_profile_debugfs_insert(struct kbase_context *kctx, char *data,
+ 					size_t size)
+ {
+diff --git a/platform/devicetree/mali_kbase_config_platform.h b/platform/devicetree/mali_kbase_config_platform.h
+--- a/platform/devicetree/mali_kbase_config_platform.h
++++ b/platform/devicetree/mali_kbase_config_platform.h
+@@ -26,7 +26,7 @@
+  * Attached value: pointer to @ref kbase_pm_callback_conf
+  * Default value: See @ref kbase_pm_callback_conf
+  */
+-#define POWER_MANAGEMENT_CALLBACKS (&pm_callbacks)
++#define POWER_MANAGEMENT_CALLBACKS (NULL)
+ 
+ /**
+  * Platform specific configuration functions
+@@ -34,11 +34,11 @@
+  * Attached value: pointer to @ref kbase_platform_funcs_conf
+  * Default value: See @ref kbase_platform_funcs_conf
+  */
+-#define PLATFORM_FUNCS (NULL)
++#define PLATFORM_FUNCS (&platform_funcs)
+ 
+ #define CLK_RATE_TRACE_OPS (&clk_rate_trace_ops)
+ 
+-extern struct kbase_pm_callback_conf pm_callbacks;
++extern struct kbase_platform_funcs_conf platform_funcs;
+ extern struct kbase_clk_rate_trace_op_conf clk_rate_trace_ops;
+ 
+ /**
+diff --git a/platform/devicetree/mali_kbase_config_devicetree.c b/platform/devicetree/mali_kbase_config_devicetree.c
+--- a/platform/devicetree/mali_kbase_config_devicetree.c
++++ b/platform/devicetree/mali_kbase_config_devicetree.c
+@@ -20,8 +20,41 @@
+  *
+  */
+ 
++#include <linux/clk.h>
++#include <mali_kbase.h>
+ #include <mali_kbase_config.h>
+ 
++static struct kbase_vendor_callbacks mainline_vendor_callbacks;
++
++static int kbase_t510_platform_init(struct kbase_device *kbdev)
++{
++	struct clk *core;
++	unsigned long rate;
++
++	/* Hold the bootloader-programmed clock during the guarded test. */
++	core = devm_clk_get_enabled(kbdev->dev, "core");
++	if (IS_ERR(core))
++		return dev_err_probe(kbdev->dev, PTR_ERR(core), "cannot enable G3D core clock\n");
++
++	rate = clk_get_rate(core);
++	if (rate != 343000000)
++		return dev_err_probe(kbdev->dev, -EINVAL, "unexpected G3D core rate %lu Hz\n", rate);
++
++	dev_info(kbdev->dev, "G3D core clock %lu Hz\n", rate);
++	kbdev->vendor_callbacks = &mainline_vendor_callbacks;
++	return 0;
++}
++
++struct kbase_platform_funcs_conf platform_funcs = {
++	.platform_init_func = kbase_t510_platform_init,
++};
++
++int gpu_vendor_dispatch(struct kbase_context *kctx, u32 flags)
++{
++	return -EOPNOTSUPP;
++}
++
++
+ static struct kbase_platform_config dummy_platform_config;
+ 
+ struct kbase_platform_config *kbase_get_platform_config(void)
