@@ -6,7 +6,7 @@ This project brings Linux 6.18 to the Galaxy Tab A 10.1 Wi-Fi (`gta3xlwifi`, Exy
 
 This is a development build. The test uses RAM-backed data and metadata, a disposable persistent-data test block and software KeyMint. Test files disappear on reboot. Physical userdata stays blocked. Keep the matching recovery images available.
 
-**Open issues.** Scrolling is slow, the backlight stays on when the screen blanks, Wi-Fi finds no networks, Bluetooth and camera startup fail, and battery telemetry is incomplete. The atomic display build passed host checks and awaits its first device test. See the [test log](docs/first-rom-boot.md#desktop-results) and [priorities](docs/roadmap.md#current-priorities).
+**Open issues.** Scrolling is slow, the backlight stays on when the screen blanks, Wi-Fi finds no networks, Bluetooth and camera startup fail, and battery telemetry is incomplete. DRM fences signaled on the tablet. Startup submissions slowed to about 30 per second on the atomic build. See the [test log](docs/first-rom-boot.md#desktop-results) and [priorities](docs/roadmap.md#current-priorities).
 
 - [Verified findings](docs/findings.md) records the hardware, Android and rollback results.
 - [Roadmap](docs/roadmap.md) tracks the 6.18-specific LineageOS build and the checks still to run.

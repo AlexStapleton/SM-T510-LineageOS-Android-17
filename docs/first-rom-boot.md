@@ -176,13 +176,20 @@ Next measure a repeatable scrolling workload with timestamps for input, SurfaceF
 
 ### Atomic presentation candidate, 15 December
 
-Run `kbase-guarded-display-fence`, Boot SHA-256 `dbf123337204b19ba63f33594249b357a3de683f57b7633cef22f0698e4c13e7`. Built offline. Set `SMT510_ATOMIC=1` alongside the cached usage build flags. Stage the previous drm-buffer and ui-probe.apk in the new run directory first. The kernel, compiled policy digest and extracted guard files match the previous build. Only hwcomposer.exynos7904.so changed in the extracted file comparison. Extraction did not reproduce file ownership on the host.
+Run `kbase-guarded-display-fence`, Boot SHA-256 `dbf123337204b19ba63f33594249b357a3de683f57b7633cef22f0698e4c13e7`. Tested on the SM-T510. Set `SMT510_ATOMIC=1` alongside the cached usage build flags. Stage the previous drm-buffer and ui-probe.apk in the new run directory first. The kernel, compiled policy digest and extracted guard files match the previous build. Only hwcomposer.exynos7904.so changed in the extracted file comparison. Extraction did not reproduce file ownership on the host.
 
 The adapter previously returned -1 on every successful post. The new path sets up geometry once, submits FB_ID and CRTC OUT_FENCE_PTR together, and passes a duplicate of the resulting sync_file to Android. The composer waits for its own descriptor before reusing either scratch buffer or blanking. EBUSY retries synchronously. The alternating conversion benchmark is disabled. The lock column now includes waiting for the last commit and commit time measures submission. Compare elapsed time between equal frame counts as well as stage timings.
 
 Linux 6.18.66 drm_atomic_helper_commit_tail calls drm_atomic_helper_fake_vblank after plane updates. Simpledrm has no physical vblank feedback here. This fence can report framebuffer completion only. The adapter still synthesizes a 60 Hz callback.
 
-Hardware checks pending. Verify incoming Boot, System payload and Vendor before the Boot-only write. Confirm guard records, retired fences with status 1, no recurring invalid present warnings or timeouts, no composer restarts, user unlock and motion during scrolling. Check screen off and on separately after the stability capture.
+#### Atomic display results
+
+After a USB interruption, recovery repeated the complete preflight. Incoming Boot, System payload and Vendor matched. Only Boot changed and all 33,204,224 bytes matched on readback. Android selected the fresh 1 MiB loop7 RAM block. The log confirmed read-only root and System, RAM-backed data and metadata, and denied physical persistent and userdata access. Boot completed around 108 seconds and user 0 was unlocked at 111 seconds.
+
+* Composer PID 587 reported a single signaled fence at frames 1, 2, 3, 600, 1200, 1800, 2400 and 3000. No invalid present fence warnings were captured before sleep, compared with 47 in the previous trace. Service logging is bounded. No timeout or composer restart was observed.
+* The first 299 intervals took 10.014 seconds (29.86 submissions/s versus 47.7 previously). Four 30-frame samples ending at frames 600 through 1500 averaged 8.11 ms inside post including 5.37 ms conversion and 0.46 ms submission, followed by a mean gap of 25.13 ms. The async ioctl returns before the kernel finishes the copy. The previous run also alternated conversion methods for the first 300 frames. Neither run measured physical refresh or touch latency.
+* The 33 ms cadence is close to two nominal 60 Hz periods. Check whether SurfaceFlinger reschedules while a previous frame is pending. Compare a fixed scrolling workload with and without using the simpledrm completion timestamp for vsync prediction. Preserve actual fence waits and change one timing input at a time.
+* System Server PID 527, lmkd and user unlock passed the first four samples through 51 seconds after unlock. The composer blanked at 172.27 seconds and suspend-to-idle interrupted USB at 172.72 seconds. The initial trace alone cannot establish ten-minute stability. Camera and Bluetooth crashes recur.
 
 ## 4. Restore and record
 
