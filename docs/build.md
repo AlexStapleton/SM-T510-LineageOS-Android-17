@@ -20,6 +20,18 @@ The script verifies the 51 Trustonic files against the pinned Git blob IDs, appl
 
 Before running the image on hardware, read [Recovery](recovery.md). The Windows serial collector uses `-AndroidServices -TrustonicProbe` for this build. It probes the real Trustonic firmware only after the USB console appears. Keep persistent userdata blocked until the storage-validation milestones are met.
 
+## Compile-check the desktop kernel patches
+
+`scripts/check-desktop-kernel.sh` extracts a separate 6.18.66 tree under `build/desktop-kernel-check`. It applies the board patch and the twelve `linux-6.18-*` patches, then builds `Image` and the thermistor device tree with the base and networking preflight configs. It fails on any compiler warning or error. The script does not stage Trustonic or Mali kbase and does not package Boot. Its output is a compile check only and is not for the tablet.
+
+Patch order does not affect the result. Only five files are touched by more than one patch, each by exactly two. `linux-6.18-t510-pack-telemetry.patch` applies only after `linux-6.18-desktop.patch`, and `linux-6.18-cache-trace.patch` only after `linux-6.18-t510-ion-dma-heap.patch`. The two RPMB pairs, on `dw_mmc.c` and on `block.c`, apply in either order. On 16 December the script's order and an order that reverses every unconstrained choice gave byte-identical source trees. The order used for the tested desktop kernels was not recorded, so this rules order out as a source of difference. What remains unknown is which subset of these patches each tested kernel included. The RPMB trace patches, for example, came from specific diagnostic runs. Compare the local `kbase-guarded-desktop-kernel` and `kbase-guarded-display-cache-kernel` configs and logs before treating the full set as the release recipe.
+
+On 16 December the check passed on Ubuntu 24.04 with GCC 13.3.0 and produced no warnings. The 29,223,424-byte `Image` is not comparable with tested Boot images, because it omits Trustonic and Mali and uses a different config set.
+
+`ram-probe/zero-copy-test/run.sh <arm64 Image> <pass|no-xbgr>` runs the composer post path under QEMU against a T510-shaped simpledrm, then checks every scanout pixel. It needs `qemu-system-aarch64`, `dtc`, `cpio` and the ARM64 cross compiler. The kernel needs PL011 console, initramfs, devtmpfs, `DRM_SIMPLEDRM`, `DMABUF_HEAPS_SYSTEM`, `SYNC_FILE` and `DEVMEM` without `STRICT_DEVMEM`. [Results](first-rom-boot.md#single-copy-presentation-16-december)
+
+When applying patches to a kernel tree inside this checkout, set `GIT_CEILING_DIRECTORIES` as the check script does. Otherwise `git apply` treats the tree as a subdirectory of this repository and silently skips every path, while still exiting 0.
+
 ## Prepare the LineageOS 24.0 source build
 
 Use a separate Linux checkout for LineageOS. The local manifest pins the published Android 17 device tree and vendor source. The vendor filesystem comes from the exact November 28 OTA through the extractor below. The extractor checks the OTA hash, the full block stream, the physical partition size, and the ext4 signature before saving the image. Keep the proprietary image local.

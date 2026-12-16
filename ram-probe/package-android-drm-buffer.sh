@@ -59,6 +59,14 @@ if [[ ${SMT510_DRM_COMPOSER:-0} = 1 ]]; then
                     after=$root/runs/kbase-guarded-display-cache-usage
                     if [[ ${SMT510_ATOMIC:-0} = 1 ]]; then
                         after=$root/runs/kbase-guarded-display-fence
+                        # Keep the tested atomic composer intact.
+                        if [[ ${SMT510_PRIVATE_FENCE:-0} = 1 ]]; then
+                            after=$root/runs/kbase-guarded-display-private-fence
+                        fi
+                        # Needs the simpledrm XBGR8888 kernel patch.
+                        if [[ ${SMT510_ZERO_COPY:-0} = 1 ]]; then
+                            after=$after-zero-copy
+                        fi
                     fi
                 fi
                 kernel_baseline=$root/runs/kbase-guarded-display-cache-kernel
@@ -243,7 +251,7 @@ add_file() {
     debugfs -R "cat $target" "$image" | cmp "$source" -
 }
 if [[ ${SMT510_CACHE_TEST:-0} = 1 ]]; then
-    [[ "$after" = "$root/runs/kbase-guarded-display-cache" || "$after" = "$root/runs/kbase-guarded-display-cache-usage" || "$after" = "$root/runs/kbase-guarded-display-fence" ]]
+    [[ "$after" = "$root/runs/kbase-guarded-display-cache" || "$after" = "$root/runs/kbase-guarded-display-cache-usage" || "$after" = "$root/runs/kbase-guarded-display-fence" || "$after" = "$root/runs/kbase-guarded-display-private-fence" || "$after" = "$root/runs/kbase-guarded-display-fence-zero-copy" || "$after" = "$root/runs/kbase-guarded-display-private-fence-zero-copy" ]]
     debugfs -R 'cat /lib64/libui.so' "$gralloc" | cmp "$checkout/artifacts/legacy-gralloc/lib64/libui.so" -
     debugfs -w -R 'rm /lib64/libui.so' "$gralloc"
     image=$gralloc add_file "$checkout/artifacts/display-cache/lib64/libui.so" /lib64/libui.so system_lib_file 0100644

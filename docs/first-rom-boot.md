@@ -191,6 +191,63 @@ After a USB interruption, recovery repeated the complete preflight. Incoming Boo
 * The 33 ms cadence is close to two nominal 60 Hz periods. Check whether SurfaceFlinger reschedules while a previous frame is pending. Compare a fixed scrolling workload with and without using the simpledrm completion timestamp for vsync prediction. Preserve actual fence waits and change one timing input at a time.
 * System Server PID 527, lmkd and user unlock passed the first four samples through 51 seconds after unlock. The composer blanked at 172.27 seconds and suspend-to-idle interrupted USB at 172.72 seconds. The initial trace alone cannot establish ten-minute stability. Camera and Bluetooth crashes recur.
 
+### Frame pacing source review, 16 December
+
+Not yet tested on the tablet. This review compares the atomic results with AOSP `main` sources for `HWC2OnFbAdapter.cpp`, `SurfaceFlinger.cpp` and `Scheduler/src/FrameTargeter.cpp`. Confirm the same lines in the pinned LineageOS 24.0 checkout before relying on them.
+
+* **Why a real present fence can halve the rate.** At each frame start `FrameTargeter::beginFrame` checks the previous present fence. A `-1` fence becomes `NO_FENCE` and never counts as pending. A real fence still unsignaled after a grace of about 1 ms marks the frame pending. `SurfaceFlinger::commit` then skips the frame and schedules the next vsync whenever `debug.sf.enable_gl_backpressure` is true, which is the default. Every frame here is client (GPU) composition. Our fence signals only after the composer's conversion and simpledrm's copy, so a pending check at the next frame start would produce the observed 33 ms cadence. The atomic build is the first to return a real fence. The earlier builds returned `-1` and ran at 47.7 submissions/s.
+* **Why vsync prediction may also drift.** The atomic build deletes `PresentFenceIsNotReliable`, so SurfaceFlinger enables `kPresentFences` and feeds each fence signal time into the vsync tracker. The adapter's synthetic vsync runs on a fixed 16.67 ms grid from `CLOCK_MONOTONIC` zero. The simpledrm signal time is copy completion, with no fixed phase relative to that grid. `debug.sf.vsync_reactor_ignore_present_fences=1` removes only this input.
+* **Other serial waits in the post path.** The adapter calls `sync_wait(acquireFence, -1)` in `setClientTarget` on the binder thread, so GPU completion is waited for before the CPU conversion starts. simpledrm copies the whole 1200×1920 plane from its shmem shadow to write-combined scanout on every commit, because the composer sends no `FB_DAMAGE_CLIPS`. Each frame makes two full 9.2 MB passes. Damage clipping and a single-copy path are follow-ups, not part of this test.
+
+The `SMT510_PRIVATE_FENCE=1` composer variant needs `SMT510_ATOMIC=1`. It keeps the atomic commit and the composer's own fence wait before reusing a scratch buffer or blanking. It also keeps AOSP's `PresentFenceIsNotReliable` capability and its `-1` present fence. The serial log reports `private_fence=1` on the `atomic plane=` line. Packaging writes it to `runs/kbase-guarded-display-private-fence`, leaving the tested atomic composer unchanged. As with the atomic run, stage the previous `drm-buffer` and `ui-probe.apk` there first. The adapter edits were checked against AOSP `main` in all composer modes. The composer source compiled for 32-bit ARM with `-Wall -Werror` in six flag combinations. The Android build and the tablet run are still open.
+
+Change one input per boot. Keep the kernel, System, Vendor and guard identical to `kbase-guarded-display-fence`.
+
+| Arm | Composer | SurfaceFlinger property | Question |
+|---|---|---|---|
+| A | `SMT510_ATOMIC=1` (tested Boot) | none | Baseline, about 29.9 submissions/s |
+| B | same | `debug.sf.enable_gl_backpressure=0` | Does skipping pending frames cause the 33 ms cadence? |
+| C | same | `debug.sf.vsync_reactor_ignore_present_fences=1` | Does the fence timestamp disturb vsync prediction? |
+| D | `SMT510_ATOMIC=1 SMT510_PRIVATE_FENCE=1` | none | Does atomic commit with no present fence for SurfaceFlinger restore the earlier rate without invalid fence warnings? |
+
+B and C need no rebuild. Set them in the early-init overlay that already enables `sys.use_memfd`, before SurfaceFlinger starts. Confirm the value with `getprop` in the composer log. For each arm record the first 300 submission intervals, the 30-frame post means, invalid present fence warnings, `dumpsys SurfaceFlinger` missed-frame counters (total, HWC, GPU), the same scrolling workload, and System Server through sleep and wake. If B or D restores the earlier rate, keep the composer's private fence for buffer ownership. Then measure scrolling separately before changing the vsync source.
+
+### Single-copy presentation, 16 December
+
+Not yet tested on the tablet. Each frame currently makes two full 9.2 MB passes. The composer swizzles RGBA into a dumb buffer, then simpledrm copies the whole plane to write-combined scanout. The `SMT510_ZERO_COPY=1` composer (requires `SMT510_ATOMIC=1`) drops the userspace pass. It imports SurfaceFlinger's client-target DMA-BUF with `PRIME_FD_TO_HANDLE` and wraps it in an XBGR8888 framebuffer. It commits that framebuffer directly, so simpledrm's one copy to scanout also swaps red and blue.
+
+* **Kernel.** [linux-6.18-t510-simpledrm-xbgr.patch](../patches/linux-6.18-t510-simpledrm-xbgr.patch) lists XBGR8888 on the simpledrm plane when scanout is XRGB8888. It also adds the XBGR8888 to XRGB8888 case to `drm_fb_blit()`. That case reuses `drm_fb_xrgb8888_to_xbgr8888()`, because swapping red and blue is its own inverse. simpledrm already imports DMA-BUFs through shmem `prime_import_no_map`. Without this patch, `ADDFB2` returns `EINVAL` and the composer logs `XBGR8888 framebuffer failed`.
+* **Ownership.** The adapter returns no release fence for the client target. SurfaceFlinger may therefore reuse the buffer as soon as `post` returns. This mode commits with blocking atomic, so the kernel has finished reading before `post` returns. The returned present fence has already signaled, so it cannot trigger backpressure.
+* **Cache coherency.** Before copying, simpledrm calls `dma_buf_begin_cpu_access()` on the imported buffer. The composer's gralloc lock reaches the same system-heap `begin_cpu_access` today. Kernel reads therefore get the same cache maintenance the working path relies on.
+* **Framebuffer cache.** Four slots, keyed by GEM handle, so `ADDFB2` runs once per client-target buffer. A fifth buffer evicts the least recently used slot, never the one on screen, because `RMFB` would disable the plane. The `lock` column of the 30-frame means now covers import and lookup. `commit` includes the kernel's copy, and `copy` and `unlock` read zero.
+* **Changed behaviour.** Blanking still shows a black dumb buffer. Unblank now stays black until the next post instead of restoring the last frame. Up to four imported buffers stay referenced, normally SurfaceFlinger's own three.
+
+Assumptions to check on the tablet:
+- The client target's DMA-BUF is `handle->data[0]`, at offset 0, with pitch equal to the gralloc stride × 4.
+- The buffer stays linear and CPU-readable. Keep the cached-usage libui overlay, which this build chain already requires.
+
+Check the first frames for correct colours and geometry before timing anything.
+
+Packaging writes to `runs/kbase-guarded-display-fence-zero-copy`, or `…-private-fence-zero-copy` together with `SMT510_PRIVATE_FENCE=1`. It does not build a kernel. The Boot image must come from a kernel built with the new patch, not from `kbase-guarded-display-cache-kernel`.
+
+**Host verification.** [ram-probe/zero-copy-test](../ram-probe/zero-copy-test/run.sh) links the real `drm-composer.c` into a QEMU `/init` with stand-in Android headers. It boots a minimal arm64 6.18.66 kernel with a T510-shaped `simple-framebuffer`: 1200×1920, `x8r8g8b8`, 4800-byte stride, no-map reserved RAM, same `/chosen` cells. The harness posts five system-heap buffers with a padded 1216-pixel stride in the order 0, 1, 2, 0, 1, 2, 3, 4, 0, 4. It checks every scanout pixel through `/dev/mem` after each post, then after blank and after the next post following unblank.
+
+| Kernel | `copy` (current atomic path) | `zero-copy` | `zero-copy` + private fence |
+|---|---|---|---|
+| 6.18.66 without the patch | pass | refused: plane lists XRGB8888 only, `ADDFB2` returns `EINVAL` | not run |
+| 6.18.66 with the patch | pass | pass: 4 slots, on-screen buffer kept, fence already signaled | pass |
+
+Post timings under QEMU TCG are not hardware measurements. The patch also compiled into the full T510 check without warnings. The composer compiled for 32-bit ARM with `-Wall -Werror` in seven flag combinations.
+
+Add two arms to the frame pacing plan, keeping everything else identical to arm A or D:
+
+| Arm | Composer | Kernel | Question |
+|---|---|---|---|
+| E | `SMT510_ATOMIC=1 SMT510_ZERO_COPY=1` | plus simpledrm XBGR patch | Are colours and geometry correct? Does one copy shorten post time and raise submissions/s against A? |
+| F | E plus `SMT510_PRIVATE_FENCE=1` | same | Same against D |
+
+Record the per-frame `lock` and `commit` means, submissions/s, scrolling, and sleep and wake. If colours are wrong, check `data[0]` and the buffer offset first. If a frame shows stale tiles, check cache maintenance.
+
 ## 4. Restore and record
 
 - [ ] Restore the matching baseline for each changed partition, verify the restored content, and confirm LineageOS boots to `sys.boot_completed=1` on 4.4.302. This first multi-image session qualifies rollback as well as the candidate.
